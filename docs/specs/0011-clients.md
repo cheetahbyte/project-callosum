@@ -21,6 +21,7 @@ Native desktop ADE, inbox, daily desktop, project agents, assistants page, Merma
 - [iPhone app (0088)](#iphone-app-0088)
 - [Desktop navigation (0089)](#desktop-navigation-0089)
 - [Today view (0092)](#today-view-0092)
+- [Proposed · Review and continue work across runtimes](#proposed--review-and-continue-work-across-runtimes)
 
 ---
 
@@ -427,3 +428,36 @@ Use two local projects, a controlled clock and direct runtime calls without a cl
 ### Decision
 
 Show the last seven days of outcomes, newest first, capped at 50. A Friday failure remains visible on Monday without per-client read state.
+
+---
+
+## Proposed · Review and continue work across runtimes
+
+**Status** · Proposed for M8, 2026-12-29. Extends [Today](#today-view-0092) beyond one runtime and [chat destinations](0008-computers-and-workspaces.md#chat-destination-0097). See the [workflow evidence](../research/codex-desktop-workflows.md) and [implementation plan](../plans/2026-12-29-codex-workflows.md). Existing limits remain in force until the corresponding changes are accepted.
+
+**Outcome.** Start directly in a project or give an assistant an assignment. Close the Mac when the work can run independently. Return to the same conversation, answer any question, inspect the change and request a correction in the original checkout. Keep local-only use fully supported.
+
+### Behavior
+
+1. A project can remember an explicitly chosen runtime and workspace. Keep per-chat overrides. Show the effective destination and any known dependence on this Mac before sending. Distinguish an unavailable runtime, an offline Computer and an unverified dependency. A connected host alone cannot establish that the laptop may sleep.
+2. A new chat can inherit defaults. A saved conversation retains its own effective Soma upstream, model and effort until explicitly changed. Distinguish sources with identical model names. Preserve independent assistant preferences. Never assume a provider identifier guarantees a particular billing subscription.
+3. During an ordinary switch, preserve the draft, caret, reading position and selected tools for that conversation. Keep following live output only when the reader was following it. Explicit navigation to a question or run opens the requested item. Keyboard input resumes in the intended control.
+4. Recents, Today, links and notifications refer to the same owner, conversation and run. Today combines independently authorized sources and distinguishes unavailable or stale sources from empty ones. Preserve the existing exclusion of prompts and raw tool output from summaries. A decision is resolved once by its owner.
+5. Review shows bounded, uncommitted changes from the exact checkout that received the edit. Identify the source, revision and any truncation. Feedback on a selected line retains its side and real file line. Check that the selected content still matches before delivering it with the user's follow-up. Keep unsent comments on refusal.
+6. For work an assistant started, open the linked coding session and route feedback back to the responsible assistant with that session identified. On settlement the assistant receives the result and reports it in its main conversation without a reminder. A directly started chat continues directly.
+
+### Failure and cancellation
+
+Keep the [owner and target distinct](../adr/0014-computer-roles.md) and [never move work on disconnect](../adr/0015-unified-client.md). Reattach to the accepted run, or reconcile an uncertain start by its original request identity. Explicit Stop targets that run only. Respect [held queues and uncertain operations](../../PRODUCT.md). No automatic replay, provider fallback, arbitrary client-supplied path, inference on read or new retention for ephemeral work. Older peers keep their existing capabilities and explain unsupported actions.
+
+### Acceptance
+
+- Run the same task locally, on a paired host and on a Computer of a paired host. Verify one write in the intended checkout, one outcome and no replay after two reconnects. Also test a local owner with a paired Computer and a remote owner that needs the laptop.
+- Interleave two conversations with different Soma selections. Reopen, type immediately, resume at the earlier turn and verify both effective targets at the provider boundary.
+- Hold a question on one of two hosts, answer from Today and race a second answer from the other client. Only the waiting run consumes it. Disconnect one source and verify the other remains usable.
+- Review a deletion in the second hunk. Modify that file elsewhere, refuse the stale comment, reselect, correct and retest. Check the original checkout and assistant report after reload.
+- On separate hardware, confirm work finishes while the laptop sleeps. A hidden or closed window on the same machine is insufficient proof.
+
+### Non-goals
+
+Automatic host migration, file synchronization, a new trust policy, remote interactive shells, push or publication, and a client rewrite. Additional Codex workflows are sequenced separately in the plan.
