@@ -75,11 +75,29 @@ func TestPublicAsideIdleBusyAndCancelled(t *testing.T) {
 		failed <- err
 	}()
 	dispatched()
+	active, listErr := c.ActiveRuns(ctx)
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	var sideID string
+	for _, run := range active {
+		if run.RunID != second.RunID {
+			sideID = run.RunID
+		}
+	}
+	if sideID == "" {
+		t.Fatal("side question is not active")
+	}
 	stop()
 	if err := <-failed; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled aside = %v", err)
 	}
 	close(cancelled)
+	var stopped screen
+	if err := stopped.follow(ctx, c, sideID, callosum.Latest(), nil); err != nil {
+		t.Fatal(err)
+	}
+	wantScreen(t, &stopped, sideID, "", "cancelled")
 	if run, err := c.Run(ctx, second.RunID); err != nil || run.Status != callosum.StatusActive {
 		t.Fatalf("primary after the asides = %s, %v", dump(run), err)
 	}
