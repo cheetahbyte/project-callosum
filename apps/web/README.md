@@ -27,4 +27,4 @@ The development server adds the token, so the page never sees it. While it runs,
 
 `bun run check` checks TypeScript. `bun run build` produces the React SPA in `dist/`.
 
-Components use shadcn/ui on Base UI ([decision](../docs/adr/0028-web-interface-styling.md)). Add components with `bunx shadcn@latest add <name>` and icons with `bunx --bun lunicons-cli add <name>`. Replace any `lucide-react` import with `@/components/icons`.
+Components use shadcn/ui on Base UI ([decision](../../docs/adr/0028-web-interface-styling.md)). Add components with `bunx shadcn@latest add <name>` and icons with `bunx --bun lunicons-cli add <name>`. Replace any `lucide-react` import with `@/components/icons`.

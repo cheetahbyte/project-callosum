@@ -56,7 +56,7 @@ Send, steer, stop and answer questions, then assistants and the model picker. Ea
 
 ## Decisions
 
-1. **Where the interface lives.** `docs/architecture.md` said that user interfaces live outside this repository. It now names the web interface as the exception, because `web/` and `callosum web` have to change together.
+1. **Where the interface lives.** `docs/architecture.md` said that user interfaces live outside this repository. It now names the web interface as the exception, because `apps/web/` and `callosum web` have to change together.
 2. **Types.** The engineering guide asks for types generated from OpenAPI. For now the browser checks the few responses with ArkType, tested against sample responses written by the Go tests. Generate them once slice 4 adds commands.
 
 The accepted behavior is in [spec 0007](../specs/0007-hosting-and-connectivity.md#web-interface).

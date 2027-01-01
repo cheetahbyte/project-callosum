@@ -25,7 +25,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/web"
 )
 
-const samples = "../../web/src/live/samples"
+const samples = "../../apps/web/src/live/samples"
 
 var update = flag.Bool("update", false, "rewrite the sample responses the web interface is checked against")
 
