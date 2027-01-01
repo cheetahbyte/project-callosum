@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/loginshell"
 )
 
 const (
@@ -40,7 +42,7 @@ const (
 	FieldEnv     = "env"
 )
 
-const serverPATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+const serverPATH = loginshell.FixedPATH
 
 var (
 	serverName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)

@@ -1,6 +1,6 @@
 //go:build unix
 
-package mcp
+package loginshell
 
 import (
 	"bufio"
@@ -19,17 +19,14 @@ import (
 
 const maxShellOutput = 256 << 10
 
-var (
-	shellTimeout = 5 * time.Second
-	userShell    = func(ctx context.Context) string {
-		if shell := databaseShell(ctx); filepath.IsAbs(shell) {
-			return shell
-		}
-		return os.Getenv("SHELL")
+var shellVariables = []string{"LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "ZDOTDIR"}
+
+func UserShell(ctx context.Context) string {
+	if shell := databaseShell(ctx); filepath.IsAbs(shell) {
+		return shell
 	}
-	// shellVariables is what a login shell needs to find its own setup.
-	shellVariables = []string{"LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "ZDOTDIR"}
-)
+	return os.Getenv("SHELL")
+}
 
 func databaseShell(ctx context.Context) string {
 	u, err := user.Current()
@@ -59,15 +56,15 @@ func databaseShell(ctx context.Context) string {
 	return ""
 }
 
-func loginPATH(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, shellTimeout)
+func (s *Source) lookup(ctx context.Context) []string {
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
-	shell := userShell(ctx)
+	shell := s.Shell(ctx)
 	if !filepath.IsAbs(shell) {
-		return ""
+		return nil
 	}
-	home := userHome()
-	env := []string{"HOME=" + home, "SHELL=" + shell, "TERM=dumb", "PATH=" + serverPATH}
+	home := s.Home()
+	env := []string{"HOME=" + home, "SHELL=" + shell, "TERM=dumb", "PATH=" + FixedPATH}
 	if u, err := user.Current(); err == nil {
 		env = append(env, "USER="+u.Username, "LOGNAME="+u.Username)
 	}
@@ -78,22 +75,20 @@ func loginPATH(ctx context.Context) string {
 	}
 	out, in, err := os.Pipe()
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer func() { _ = out.Close() }()
-	mark := []byte("callosum-path-" + rand.Text())
+	mark := []byte("callosum-env-" + rand.Text())
 	cmd := exec.Command(shell, "-l", "-i", "-c", "echo "+string(mark)+"; /usr/bin/env -0; echo "+string(mark)) //nolint:gosec,noctx // G204: the user's own shell; its group is killed below
 	cmd.Env, cmd.Stdout = env, in
 	if info, statErr := os.Stat(home); statErr == nil && info.IsDir() {
 		cmd.Dir = home
 	}
-	// A new session has no terminal for the interactive shell to take over,
-	// and its process group holds whatever the shell starts.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	err = cmd.Start()
 	_ = in.Close()
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -110,21 +105,22 @@ func loginPATH(ctx context.Context) string {
 		seen = append(seen, chunk[:n]...)
 		if _, after, ok := bytes.Cut(seen, append(mark, '\n')); ok {
 			if block, _, ok := bytes.Cut(after, mark); ok {
-				return pathOf(block)
+				return entries(block)
 			}
 		}
 		if err != nil {
 			break
 		}
 	}
-	return ""
+	return nil
 }
 
-func pathOf(environment []byte) string {
-	for entry := range bytes.SplitSeq(environment, []byte{0}) {
-		if path, ok := strings.CutPrefix(string(entry), "PATH="); ok {
-			return strings.Join(absoluteEntries(path), string(os.PathListSeparator))
+func entries(block []byte) []string {
+	var env []string
+	for entry := range strings.SplitSeq(string(block), "\x00") {
+		if name, _, ok := strings.Cut(entry, "="); ok && name != "" {
+			env = append(env, entry)
 		}
 	}
-	return ""
+	return env
 }

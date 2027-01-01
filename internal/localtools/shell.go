@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cheetahbyte/project-callosum/internal/activity"
+	"github.com/cheetahbyte/project-callosum/internal/loginshell"
 )
 
 const (
@@ -32,12 +32,7 @@ const (
 	// output pipes open.
 	waitDelay = 2 * time.Second
 	shellPath = "/bin/sh"
-	shellPATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 )
-
-// shellEnvKeys are the only host variables a command inherits; none of them
-// is expected to hold a secret.
-var shellEnvKeys = []string{"HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}
 
 type ShellProtection struct {
 	DataDir       string
@@ -133,13 +128,14 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 }
 
 func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
+	env := loginshell.Default.AgentEnvironment(ctx)
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
 	args := append(slices.Clone(w.shellArgs), "-c", command)
 	cmd := exec.CommandContext(tctx, w.shellExec, args...) //nolint:gosec // G204: intentional execution via the trusted workspace launcher
 	cmd.Dir = dir
-	cmd.Env = shellEnv()
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if live := activity.OutputOf(ctx); live != nil {
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, live.Stdout()), io.MultiWriter(&stderr, live.Stderr())
@@ -172,16 +168,6 @@ func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout t
 	res.Stderr, cut2 = stderr.text()
 	res.Truncated = cut1 || cut2
 	return res
-}
-
-func shellEnv() []string {
-	env := []string{"PATH=" + shellPATH, "TERM=dumb", "CALLOSUM_AGENT_SHELL=1"}
-	for _, k := range shellEnvKeys {
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
 }
 
 // capture keeps the first streamBudget bytes written to it and at least the
