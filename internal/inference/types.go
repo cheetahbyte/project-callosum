@@ -247,13 +247,12 @@ type Result struct {
 	Failure *Failure
 }
 
-// Usage holds provider-reported token counts. An explicit zero is a reported
-// zero. Cost is not reported: Soma reports zero when it has no prices.
 type Usage struct {
 	Input      int // uncached input tokens
 	Output     int
 	CacheRead  int
 	CacheWrite int
+	Cost       *float64
 }
 
 // CacheHitPercent is the share of input read from the cache, using Soma's

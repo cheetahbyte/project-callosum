@@ -44,6 +44,16 @@ go run . -workspace /path/to/checkout -models
 - **One turn at a time.** `Start` on a conversation that is still working is `CodeConversationBusy`: steer the live run or wait.
 - **Tool events are metadata.** They carry the tool's name, phase and outcome, never arguments or results. Redacted previews of the running operation arrive as `EventDiagnostic` with `Activity`.
 
+## Usage and cost
+
+`Result.Usage` and `RunActivity.Usage` sum what was reported for the run's own model requests. Subagent runs are not included.
+
+- **No usage.** A nil `Usage` means none was reported, not zero. This is always so for a `Saved` result read from the work history.
+- **Partial usage.** With `UsagePartial` set, at least one request reported no usage, so the token counts and the cost are incomplete.
+- **Cost.** `Usage.Cost` (`*float64`, JSON `cost`) is the sum of the positive costs Soma reported. It is nil, and absent from the JSON, when there were none. Soma also reports zero when it has no prices, so a zero counts as unavailable and never appears as a known cost. An older host never sends the field.
+- **Possibly incomplete.** A request with tokens but no positive cost adds nothing to `Cost` and does not set `UsagePartial`. Treat `Cost` as the known part of the total, not as complete.
+- **Not a bill.** Soma estimates cost from its configured prices. For a subscription it is an estimate of equivalent API usage, not a charge. The contract carries no currency; do not assume one.
+
 ## Starting a host
 
 `Open` only connects. `OpenOrStart` first tries the same, and only when no host answers runs `EXECUTABLE host serve` in the workspace.

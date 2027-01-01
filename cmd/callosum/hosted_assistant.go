@@ -336,7 +336,7 @@ func hostedResult(runID string, r *wire.Result) inference.Result {
 		res.Upstream = inference.UpstreamUnknown
 	}
 	if u := r.Usage; u != nil {
-		res.Usage = &inference.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+		res.Usage = &inference.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost}
 	}
 	if f := r.Failure; f != nil {
 		res.Failure = &inference.Failure{Category: inference.FailureCategory(f.Category), Status: f.Status, Message: f.Message}
