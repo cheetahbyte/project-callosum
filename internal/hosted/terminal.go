@@ -34,6 +34,12 @@ func (h *Host) terminalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/conversations/{id}/handoff", read(func(r *http.Request) (any, error) {
 		return h.opts.Runtime.ReadHandoffRecord(r.Context(), r.PathValue("id"))
 	}))
+	mux.HandleFunc("POST /v1/conversations/{id}/compact", h.terminal(h.transfer(func(ctx context.Context, id, instructions string) (any, error) {
+		return h.opts.Runtime.CompactConversation(ctx, id, instructions)
+	})))
+	mux.HandleFunc("POST /v1/conversations/{id}/handoff", h.terminal(h.transfer(func(ctx context.Context, id, instructions string) (any, error) {
+		return h.opts.Runtime.SummarizeHandoff(ctx, id, instructions)
+	})))
 	mux.HandleFunc("GET /v1/conversations/{id}/subagents", read(func(r *http.Request) (any, error) {
 		items, err := h.opts.Runtime.ReadConversationSubagents(r.Context(), r.PathValue("id"))
 		return struct {
@@ -70,6 +76,23 @@ func (h *Host) terminalRoutes(mux *http.ServeMux) {
 		}
 		return rt.ReleaseQueue(ctx, r.PathValue("id"), r.PathValue("message"))
 	}))
+}
+
+func (h *Host) transfer(call func(ctx context.Context, id, instructions string) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Instructions string `json:"instructions"`
+		}
+		if msg := decodeBody(w, r, &input, "summary request"); msg != "" {
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(h.base, cancel)()
+		view, err := call(ctx, r.PathValue("id"), input.Instructions)
+		h.terminalReply(w, view, err)
+	}
 }
 
 func (h *Host) terminal(handle http.HandlerFunc) http.HandlerFunc {
@@ -153,6 +176,7 @@ func (h *Host) terminalChange(w http.ResponseWriter, r *http.Request, call func(
 
 func (h *Host) terminalReply(w http.ResponseWriter, view any, err error) {
 	var invalid *inference.InputError
+	var summary *inference.SummaryError
 	switch {
 	case err == nil:
 		h.writeJSON(w, http.StatusOK, view)
@@ -167,6 +191,12 @@ func (h *Host) terminalReply(w http.ResponseWriter, view any, err error) {
 	case errors.Is(err, runtime.ErrQueuedMessageNotFound), errors.Is(err, runtime.ErrQueuedMessageStarted),
 		errors.Is(err, runtime.ErrQueuedMessageDiscarded), errors.Is(err, runtime.ErrQueueNotHeld):
 		h.writeError(w, http.StatusConflict, wire.CodeQueueUnavailable, err.Error())
+	case errors.Is(err, runtime.ErrConversationInUse):
+		h.writeError(w, http.StatusConflict, wire.CodeConversationBusy, err.Error())
+	case errors.Is(err, runtime.ErrNothingToCompact):
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, err.Error())
+	case errors.As(err, &summary):
+		h.writeError(w, http.StatusBadGateway, wire.CodeInternal, summary.Message)
 	case errors.As(err, &invalid):
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, invalid.Message)
 	default:

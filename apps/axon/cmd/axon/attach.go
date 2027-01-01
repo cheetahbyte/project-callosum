@@ -110,6 +110,7 @@ type attachUI struct {
 	opID       string
 	running    bool
 	compacting bool
+	handoff    bool
 	runStart   time.Time
 	ticker     *time.Ticker
 	tick       <-chan time.Time
@@ -455,7 +456,12 @@ func (a *attachUI) notify(n terminalapi.Notification) { //nolint:gocognit // coh
 		a.answer = ""
 		back := undeliveredQueued(a.queued, f.UndeliveredRequestIDs)
 		a.queued = nil
-		a.settleFollowUps(f.Outcome == "completed", back)
+		if a.handoff {
+			a.sending = true
+		}
+		if !a.handoff || f.Outcome != "completed" {
+			a.settleFollowUps(f.Outcome == "completed", back)
+		}
 		a.refreshGit()
 		a.refreshFooter()
 		a.reportResume(false)
@@ -888,6 +894,9 @@ func (a *attachUI) submit(text string, mode submitMode) {
 		a.unsentArmed = a.unsentArmed && (trimmed == "/detach" || trimmed == "/restart")
 	}
 	if strings.HasPrefix(trimmed, "/") && a.command(trimmed) {
+		if len(images) > 0 {
+			a.restoreQueueDraft([]core.QueuedMessage{{DisplayImages: images}})
+		}
 		return
 	}
 	queued := mode != modeSend && a.opID != ""
@@ -925,7 +934,7 @@ func (a *attachUI) openModelPicker() {
 		a.notice(tui.StyleDim, msg)
 		return
 	}
-	items := modelItems(a.models, a.state.Model, a.modelWindow)
+	items := modelItems(a.offeredModels(), a.state.Model, a.modelWindow)
 	a.picker = tui.NewPicker("Model", items)
 	a.picker.SetPlaceholder("Filter models…")
 	a.picker.SelectValue(a.state.Model)
@@ -948,11 +957,16 @@ func (a *attachUI) cycleModel() {
 		a.unsupported("Switching models")
 		return
 	}
-	if len(a.models) < 2 {
+	if !a.modelCatalogAvailable() {
 		return
 	}
-	next := (slices.Index(a.models, a.state.Model) + 1) % len(a.models)
-	a.changeModel(a.models[next:next+1], false)
+	models := a.availableScope()
+	if len(models) < 2 {
+		a.notice(tui.StyleDim, "Select at least two available models with /scoped to switch with Ctrl+P.")
+		return
+	}
+	next := (slices.Index(models, a.state.Model) + 1) % len(models)
+	a.changeModel(models[next:next+1], false)
 }
 
 func (a *attachUI) cycleThinking() {

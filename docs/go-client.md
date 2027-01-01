@@ -123,3 +123,9 @@ Recovery restores the latest state of each operation, not every event. These are
 ## Limits
 
 The client has no calls for assistants, attachments' contents or paired network hosts. There is no released version or compatibility promise yet; pin a commit.
+
+## Side questions and summaries
+
+`Client.Aside` answers from a bounded snapshot of a working or idle conversation. It runs without tools in a separate linked conversation. Cancelling the question leaves the original run alone.
+
+`Client.Compact` replaces earlier turns in future model context with a checkpoint, not in saved history. `Client.SummarizeHandoff` returns summary text without starting the next conversation. Both take a `TransferRequest` with optional instructions and require settled work. Summary generation uses the saved model and is not included in reported usage.

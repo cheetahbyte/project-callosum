@@ -332,6 +332,7 @@ func TestPairedMachineSelectionDoesNotAdmitOtherOptions(t *testing.T) {
 		"context":     func(s *wire.StartRequest) { s.MaxContextBytes = 1 << 20 },
 		"ask":         func(s *wire.StartRequest) { s.AskDuring = "run" },
 		"follow-up":   func(s *wire.StartRequest) { s.FollowUpDuring = "run" },
+		"aside":       func(s *wire.StartRequest) { s.Aside = true },
 		"handoff":     func(s *wire.StartRequest) { s.HandoffOf = "conversation" },
 		"next turn":   func(s *wire.StartRequest) { s.NextTurn = &next },
 	} {

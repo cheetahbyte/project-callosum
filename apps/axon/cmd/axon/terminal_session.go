@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 
+	"github.com/cheetahbyte/project-callosum/client"
+
 	"github.com/cheetahbyte/axon/internal/core"
 	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
@@ -72,22 +74,21 @@ type asideControls interface {
 
 // compactControls compacts the conversation.
 type compactControls interface {
-	Compact(ctx context.Context, instructions string) (string, error)
+	Compact(ctx context.Context, instructions string) error
 }
 
 // contextControls reports what fills the context.
 type contextControls interface {
-	Context(ctx context.Context) (terminalapi.ContextResult, error)
+	Context(ctx context.Context) (*client.ContextUsage, error)
 }
 
-// handoffControls writes a handoff document.
 type handoffControls interface {
-	Handoff(ctx context.Context, instructions string) (terminalapi.HandoffResult, error)
+	Handoff(ctx context.Context, instructions string, done func(terminalapi.HandoffResult, error)) error
 }
 
 // directoryControls changes the working directory.
 type directoryControls interface {
-	Chdir(ctx context.Context, path string) error
+	Directory(path string) (string, error)
 }
 
 // resultControls reads saved tool results.
@@ -102,7 +103,10 @@ type modelControls interface {
 }
 
 type scopedModelControls interface {
-	SetScopedModels(ctx context.Context, marked []string) (terminalapi.ModelCatalog, error)
+	SetScopedModels(ctx context.Context, marked []string) ([]string, error)
+}
+
+type modelRefreshControls interface {
 	RefreshModels(ctx context.Context) error
 }
 

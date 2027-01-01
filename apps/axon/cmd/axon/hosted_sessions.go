@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
 
@@ -17,7 +18,8 @@ func (a *attachUI) sessionDir() string {
 }
 
 type hostedSwitch struct {
-	id, prompt string
+	id, dir string
+	handoff *terminalapi.HandoffResult
 }
 
 // Keep the current attachment until the replacement has completed hello.
@@ -27,27 +29,36 @@ func (a *attachUI) switchSession(keys <-chan tui.Key, sigs <-chan os.Signal) boo
 	if a.refuseBusy("switching sessions") {
 		return false
 	}
-	opts := sessionTarget{dir: a.sessionDir(), resume: target.id}
+	opts := sessionTarget{dir: a.sessionDir(), resume: target.id, readOnly: a.state.ReadOnly, home: a.homeDir()}
 	if target.id == "" {
 		opts.effort = a.state.Thinking
 		if strings.Contains(a.state.Model, "/") {
 			opts.model = a.state.Model
 		}
 	}
-	if target.prompt != "" {
-		opts.dir = a.state.Cwd
+	if target.handoff != nil {
+		opts.dir, opts.handoff = a.state.Cwd, target.handoff
 	}
+	if target.dir != "" {
+		opts.dir, opts.cancellable = target.dir, true
+	}
+	width := a.term.Width()
 	next, err := openTerminalSession(a.term, keys, sigs, opts, a.localSettings, a.openSession)
 	if err != nil {
-		a.screen.Invalidate()
-		a.notice(tui.StyleError, err.Error())
+		a.recoverSwitch(err, width)
+		if target.handoff != nil {
+			a.settleFollowUps(false, nil)
+		}
 		return false
 	}
 	if next != nil {
 		next.continued = a.continued
 		next.bootKeys = append(a.bootKeys, next.bootKeys...)
-		if target.prompt != "" {
-			next.submit(target.prompt, modeSend)
+		if target.dir != "" {
+			next.notice(tui.StyleDim, "New conversation in "+tildePath(next.state.Cwd)+". Earlier ones stay in their own directories.")
+		}
+		if target.handoff != nil {
+			next.startHandoff(a, target.handoff)
 		}
 	}
 	a.nextUI = next

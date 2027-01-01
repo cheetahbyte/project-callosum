@@ -33,6 +33,14 @@ A conversation started here keeps reply text, tool arguments and results in Call
 
 Resuming follows the conversation's latest turn. If that turn did not keep tool results, for example because `callosum` started it without `--retain-context`, new turns don't either and Axon says so. Reasoning is not saved.
 
+## Side questions
+
+After the first prompt, `/btw QUESTION` asks the conversation’s last saved model about a snapshot of prompts, completed answers and tool status. The snapshot excludes tool output and unfinished reply text. Callosum saves the exchange separately. It does not enter the main conversation, `/resume` picker or `-c` selection.
+
+## Read-only mode
+
+Start with `axon --read-only` or toggle `/ro` while idle. Turns you start can only list, read, find and grep. This setting does not stop existing background commands or restrict follow-up turns they trigger. Check for outstanding jobs before relying on it.
+
 ## Delegated runs
 
 Open `/agents` to see delegated runs that are working and their latest tool. Callosum reports no names, tasks, models or usage for them, so `Child 1` is a label local to this terminal. The panel is read-only. After a reconnect, earlier activity may be missing.
@@ -43,7 +51,6 @@ When one fails, Axon names the `callosum history` command that shows its work. A
 
 Compared with native Axon:
 
-- There is no compaction, handoff, side question, read-only mode, context breakdown, background command panel, scoped model list or directory change in a session. The matching commands say they are not supported.
 - The agent can't ask you questions through a panel.
 - Reasoning isn't shown.
 - An edit shows its file, not a diff or line counts.

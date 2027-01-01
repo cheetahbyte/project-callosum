@@ -35,9 +35,9 @@ var builtins = []builtin{
 	{"scoped", "Pick the models that /model offers and Ctrl+P switches between", noArgs, offers[scopedModelControls], func(a *attachUI, _ string) { a.hostedScoped() }},
 	{"new", "Start a new session", noArgs, nil, func(a *attachUI, _ string) { a.switchTo = &hostedSwitch{} }},
 	{"resume", "Continue an earlier session of this directory", noArgs, offers[resumeCatalog], func(a *attachUI, _ string) { a.hostedResume() }},
-	{"cd", "Change the working directory, or return to the session directory", wantsArgs, offers[directoryControls], (*attachUI).hostedCD},
+	{"cd", "Start a new conversation in another directory, or return to the one Axon started in", wantsArgs, offers[directoryControls], (*attachUI).hostedCD},
 	{"compact", "Compact the conversation, optionally with instructions", optionalArgs, offers[compactControls], (*attachUI).cmdCompact},
-	{"handoff", "Write a handoff document and continue from it in a new session", optionalArgs, offers[handoffControls], (*attachUI).hostedHandoff},
+	{"handoff", "Summarize the conversation and continue from the summary in a new one", optionalArgs, offers[handoffControls], (*attachUI).hostedHandoff},
 	{"btw", "Ask a side question without adding it to the conversation", wantsArgs, offers[asideControls], (*attachUI).hostedBtw},
 	{"ro", "Toggle read-only mode", noArgs, offers[readOnlyControls], (*attachUI).cmdReadOnly},
 	{"context", "Show what fills the context", noArgs, offers[contextControls], func(a *attachUI, _ string) { a.hostedContext() }},
@@ -92,17 +92,6 @@ func (a *attachUI) cmdModel(args string) {
 
 func (a *attachUI) cmdQuit(string) { a.requestQuit() }
 
-func (a *attachUI) cmdCompact(args string) {
-	c, ok := capability[compactControls](a, "/compact")
-	if !ok {
-		return
-	}
-	a.doRPC(func(ctx context.Context) (func(), error) {
-		_, err := c.Compact(ctx, args)
-		return nil, err
-	})
-}
-
 func (a *attachUI) cmdReadOnly(string) {
 	c, ok := capability[readOnlyControls](a, "/ro")
 	if !ok {
@@ -116,7 +105,7 @@ func (a *attachUI) cmdReadOnly(string) {
 		return func() {
 			a.state.ReadOnly = next
 			if next {
-				a.notice(tui.StyleDim, "Read-only mode on.")
+				a.notice(tui.StyleDim, "Read-only mode on for the turns you start. Background commands already running keep going, and their follow-up turns can still change files.")
 			} else {
 				a.notice(tui.StyleDim, "Read-only mode off.")
 			}

@@ -12,11 +12,16 @@ import (
 	"golang.org/x/term"
 
 	"github.com/cheetahbyte/axon/internal/config"
+	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
 
 type sessionTarget struct {
 	dir, resume, model, effort string
+	readOnly                   bool
+	home                       string
+	cancellable                bool
+	handoff                    *terminalapi.HandoffResult
 }
 
 func runTerminal(target sessionTarget) int {
@@ -60,7 +65,7 @@ func runTerminal(target sessionTarget) int {
 		t.Close()
 		a.printUnsent(os.Stderr)
 		if id := a.state.SessionID; id != "" && a.restartHosted == nil {
-			fmt.Fprintln(os.Stderr, "Resume with: axon --resume", id)
+			fmt.Fprintln(os.Stderr, "Resume with:", a.resumeCommand(id))
 		}
 		if a.restartHosted != nil {
 			return a.restartHosted.exec()
@@ -127,7 +132,7 @@ func openTerminalSession(t *tui.Terminal, keys <-chan tui.Key, sigs <-chan os.Si
 		select {
 		case r := <-ready:
 			if r.err != nil {
-				return nil, r.err
+				return nil, a.switchFailed(r.err)
 			}
 			a.client, a.state, a.commands = r.client, r.hello.State, r.hello.Commands
 			limitClientProcs()
@@ -146,6 +151,9 @@ func openTerminalSession(t *tui.Terminal, keys <-chan tui.Key, sigs <-chan os.Si
 		case k, ok := <-keys:
 			if !ok {
 				return nil, nil
+			}
+			if target.cancellable && (k.Name == "esc" || k.Name == "ctrl+c") {
+				return nil, a.switchFailed(errSwitchCancelled)
 			}
 			if a.bootKey(k) {
 				draw()

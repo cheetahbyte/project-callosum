@@ -22,9 +22,10 @@ func init() {
 type launch struct {
 	resume        string
 	model, effort string
+	readOnly      bool
 }
 
-const launchUsage = `usage: axon [-c | --resume <id>] [--model <provider/model>] [--effort <level>]
+const launchUsage = `usage: axon [-c | --resume <id>] [--model <provider/model>] [--effort <level>] [--read-only]
        axon <command> [arguments]`
 
 var legacyFlags = []string{"direct", "separate-host", "headless", "stdio", "ro", "grace"}
@@ -37,6 +38,7 @@ func parseLaunch(args []string, output io.Writer) (launch, error) {
 	resume := fs.String("resume", "", "continue the Callosum conversation with this id")
 	model := fs.String("model", "", "model as provider/model")
 	effort := fs.String("effort", "", "thinking level")
+	readOnly := fs.Bool("read-only", false, "start in read-only mode; /ro toggles it")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintln(output, launchUsage)
 		fs.PrintDefaults()
@@ -49,7 +51,7 @@ func parseLaunch(args []string, output io.Writer) (launch, error) {
 		}
 		return launch{}, err
 	}
-	l := launch{resume: *resume, model: *model, effort: *effort}
+	l := launch{resume: *resume, model: *model, effort: *effort, readOnly: *readOnly}
 	fail := func(msg string) (launch, error) {
 		err := errors.New(msg)
 		_, _ = fmt.Fprintln(output, "axon:", err)
@@ -83,7 +85,7 @@ func interactiveCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "axon:", err)
 		return 1
 	}
-	return runTerminal(sessionTarget{model: l.model, effort: l.effort, dir: cwd, resume: l.resume})
+	return runTerminal(sessionTarget{model: l.model, effort: l.effort, dir: cwd, resume: l.resume, readOnly: l.readOnly})
 }
 
 func runOutcome(err error, answer string) tui.Status {

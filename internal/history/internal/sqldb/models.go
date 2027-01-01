@@ -204,6 +204,13 @@ type CodeValue struct {
 	Value          string
 }
 
+type ContextCheckpoint struct {
+	ConversationID string
+	ThroughRunID   string
+	Summary        string
+	CreatedAt      int64
+}
+
 type ContextMask struct {
 	OperationID  string
 	RunID        string

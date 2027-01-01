@@ -130,7 +130,7 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 	}
 	var turns []history.Turn
 	if err == nil {
-		turns, err = store.Show(ctx, workspace, conv)
+		turns, err = store.ContextTurns(ctx, workspace, conv)
 	}
 	var sizes []inference.TurnSize
 	var relief inference.Relief

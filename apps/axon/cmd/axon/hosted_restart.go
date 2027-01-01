@@ -27,6 +27,7 @@ func (a *attachUI) hostedRestart() {
 	}
 	if err == nil {
 		a.restartHosted.argv = append(a.restartHosted.argv, a.selectionFlags()...)
+		a.restartHosted.dir = a.state.Cwd
 	}
 	if err != nil {
 		a.notice(tui.StyleError, "Cannot restart: "+err.Error())
@@ -43,11 +44,15 @@ func (a *attachUI) selectionFlags() []string {
 	if slices.Contains(config.ThinkingLevels, a.state.Thinking) {
 		flags = append(flags, "--effort", a.state.Thinking)
 	}
+	if a.state.ReadOnly {
+		flags = append(flags, "--read-only")
+	}
 	return flags
 }
 
 type hostedRestartPlan struct {
 	argv []string
+	dir  string
 }
 
 func prepareHostedRestart(exe, sessionID string) (*hostedRestartPlan, error) {
@@ -67,6 +72,12 @@ func prepareHostedRestart(exe, sessionID string) (*hostedRestartPlan, error) {
 
 // exec runs after the old terminal is restored and only its client detached.
 func (p *hostedRestartPlan) exec() int {
+	if p.dir != "" {
+		if err := os.Chdir(p.dir); err != nil {
+			fmt.Fprintln(os.Stderr, "axon: restart:", err)
+			return 1
+		}
+	}
 	err := syscall.Exec(p.argv[0], p.argv, withResumeToken(os.Environ(), resumeToken)) // #nosec G204 -- command is user-supplied; running it is the tool's purpose
 	fmt.Fprintln(os.Stderr, "axon: restart:", err)
 	return 1

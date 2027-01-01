@@ -174,6 +174,9 @@ func (h *callosumSource) From(start, limit int64, maxBytes int) ([]terminalapi.H
 
 func callosumRecordBytes(r terminalapi.HistoryRecord) int {
 	size := 0
+	if r.Message == nil {
+		return 0
+	}
 	for _, b := range r.Message.Blocks {
 		size += len(b.Text) + len(b.Args)
 	}
@@ -220,6 +223,9 @@ func callosumRecords(t *client.DetailedTurn, pos int64) []terminalapi.HistoryRec
 			note += " " + t.Failure
 		}
 		add(core.RoleAssistant, note)
+	}
+	if t.Compacted {
+		out = append(out, terminalapi.HistoryRecord{Pos: pos, Boundary: true, Compacted: true})
 	}
 	return out
 }
@@ -366,9 +372,11 @@ func (s *callosumSession) Sessions(ctx context.Context, dir string) ([]resumeSum
 	if err != nil {
 		return nil, fmt.Errorf("list the saved conversations: %w", err)
 	}
-	rows := make([]resumeSummary, len(page.Conversations))
-	for i, c := range page.Conversations {
-		rows[i] = resumeSummary{ID: c.ID, FirstUser: c.Title, Modified: c.Updated}
+	rows := make([]resumeSummary, 0, len(page.Conversations))
+	for _, c := range page.Conversations {
+		if c.SideOf == "" {
+			rows = append(rows, resumeSummary{ID: c.ID, FirstUser: c.Title, Modified: c.Updated})
+		}
 	}
 	return rows, nil
 }
@@ -450,7 +458,7 @@ func findCallosumConversation(workspace, id string, list func(after string) (cli
 			return "", err
 		}
 		for _, s := range page.Conversations {
-			if s.Workspace == workspace && (id == "last" || s.ID == id) {
+			if s.Workspace == workspace && (id == "last" && s.SideOf == "" || s.ID == id) {
 				return s.ID, nil
 			}
 		}

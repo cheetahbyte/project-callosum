@@ -509,3 +509,7 @@ Use one journal per runtime with a workspace filter. Tooling failures can recur 
 ## Background notification origin
 
 Queued background notifications retain their origin after restart. Saved turns and handoff records label them as notifications, not user prompts. Earlier unmarked turns remain unchanged; text alone cannot establish origin.
+
+## Explicit context checkpoints
+
+Manual compaction supersedes the earlier exclusion of checkpoints. A successful request saves a smaller model-written summary through the latest settled turn. Future requests use this summary plus newer turns. Keep original history readable. Refuse concurrent work, preserve unknown effects with a warning to verify before retrying and never replay earlier calls. Cancellation or an incomplete summary must not replace the previous context. Handoff instead starts a linked conversation without modifying the source. See [runtime checks](../../internal/runtime/transfer_test.go).

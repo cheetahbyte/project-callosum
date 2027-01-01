@@ -41,7 +41,7 @@ func (a *attachUI) loadModelCatalog(refresh bool) {
 	a.doRPC(func(ctx context.Context) (func(), error) {
 		var catalog terminalapi.ModelCatalog
 		var err error
-		if admin, ok := a.client.(scopedModelControls); refresh && ok {
+		if admin, ok := a.client.(modelRefreshControls); refresh && ok {
 			// Soma can wait up to five minutes for a confirmed restart.
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute+15*time.Second)
@@ -88,6 +88,23 @@ func (a *attachUI) modelCatalogAvailable() bool {
 
 func (a *attachUI) modelWindow(ref string) int { return a.modelDetails[ref].Window }
 
+func (a *attachUI) availableScope() []string {
+	var refs []string
+	for _, ref := range a.scopedModels {
+		if slices.Contains(a.models, ref) && !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
+func (a *attachUI) offeredModels() []string {
+	if scope := a.availableScope(); len(scope) > 0 {
+		return scope
+	}
+	return a.models
+}
+
 func (a *attachUI) hostedScoped() {
 	if !a.modelCatalogAvailable() {
 		return
@@ -121,20 +138,20 @@ func (a *attachUI) hostedScoped() {
 		}
 		a.modelCatalogBusy = true
 		a.doRPC(func(ctx context.Context) (func(), error) {
-			catalog, err := models.SetScopedModels(ctx, marked)
+			scoped, err := models.SetScopedModels(ctx, marked)
 			return func() {
 				a.modelCatalogBusy = false
 				if err != nil {
 					a.notice(tui.StyleError, err.Error())
 				} else {
-					a.applyModelCatalog(catalog)
-					switch len(catalog.Scoped) {
+					a.scopedModels = scoped
+					switch len(scoped) {
 					case 0:
 						a.notice(tui.StyleDim, "No scoped models: Ctrl+P has nothing to switch between.")
 					case 1:
-						a.notice(tui.StyleDim, "Scoped to "+catalog.Scoped[0]+".")
+						a.notice(tui.StyleDim, "Scoped to "+scoped[0]+".")
 					default:
-						a.notice(tui.StyleDim, fmt.Sprintf("Scoped to %d models. Ctrl+P switches between them.", len(catalog.Scoped)))
+						a.notice(tui.StyleDim, fmt.Sprintf("Scoped to %d models. Ctrl+P switches between them.", len(scoped)))
 					}
 				}
 				a.drawAll()

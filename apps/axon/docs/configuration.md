@@ -40,7 +40,9 @@ A host that Axon starts gets only `HOME`, `USER`, `PATH`, `TMPDIR`, `LANG` and `
 | `runSummary` | boolean | `true` | `false` hides the [summary lines](tools.md#run-summary) after a run. |
 | `showThinking` | boolean | `true` | `false` hides reasoning. It has no visible effect today, because Axon doesn't show the reasoning of Callosum runs. |
 
-Other keys from native Axon have no effect, including `defaultModel`, `defaultThinking`, `enabledModels`, `bash`, `search`, `context` and `subagents`. A file that isn't valid JSON stops Axon from starting.
+`/scoped` saves the model selection as `enabledModels`. If none of those models are available, `/model` shows the full catalog.
+
+Other keys from native Axon have no effect, including `defaultModel`, `defaultThinking`, `bash`, `search`, `context` and `subagents`. A file that isn't valid JSON stops Axon from starting.
 
 ## Rendered fetches
 

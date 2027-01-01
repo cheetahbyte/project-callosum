@@ -37,7 +37,11 @@ func (a *attachUI) bootFrame(status, cwd string) func() {
 		lines, row, col := a.editor.RenderBox(a.boxWidth(), 1)
 		a.screen.SetPrompt(lines, row, col)
 		left := modelText(a.target.model, nil)
-		a.screen.SetHint(left, a.idleHint(left))
+		hint := a.idleHint(left)
+		if a.target.cancellable {
+			hint = tui.StyleDim + "esc cancel" + tui.StyleDimOff
+		}
+		a.screen.SetHint(left, hint)
 		segs := []tui.Segment{{Name: "connecting", Text: status, Left: true}}
 		if local && start {
 			segs = []tui.Segment{{Name: "cwd", Text: cleanLine(tildePath(cwd)), Left: true, Path: true}}

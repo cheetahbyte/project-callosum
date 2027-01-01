@@ -35,6 +35,7 @@ type callosumSession struct {
 	c                       *client.Client
 	upstream, model, effort string // as requested; empty leaves the choice to the host
 	axonHome                string
+	settingsHome            string
 	retain                  bool
 
 	ctx    context.Context // ends with the session
@@ -52,6 +53,8 @@ type callosumSession struct {
 	state        terminalapi.StateResult
 	unsure       *client.StartRequest // sent, but not known to be accepted
 	images       callosumImages
+	transfer     callosumTransfer
+	handoff      *terminalapi.HandoffResult
 
 	steerMu     sync.Mutex // taken before mu
 	steers      []callosumSteer
@@ -81,7 +84,8 @@ func openCallosumSession(ctx context.Context, target sessionTarget) openedSessio
 	}
 	s := newCallosumSession(ctx, c)
 	s.upstream, s.model, s.effort = upstream, model, target.effort
-	s.useAxonMCP(config.Root())
+	s.settingsHome = config.Root()
+	s.useAxonMCP(s.settingsHome)
 	r := openedSession{client: s}
 	r.hello, r.err = s.hello(ctx, target)
 	return r
@@ -109,7 +113,7 @@ func newCallosumSession(ctx context.Context, c *client.Client) *callosumSession 
 
 // hello resolves the conversation to resume and rejoins the run it still has.
 func (s *callosumSession) hello(ctx context.Context, target sessionTarget) (terminalapi.HelloResult, error) {
-	st := terminalapi.StateResult{Cwd: s.c.Host().Workspace, Model: target.model, Thinking: target.effort, RuntimeUpdates: true}
+	st := terminalapi.StateResult{Cwd: s.c.Host().Workspace, Model: target.model, Thinking: target.effort, ReadOnly: target.readOnly, RuntimeUpdates: true}
 	running := ""
 	if target.resume != "" {
 		id, err := resolveCallosumResume(ctx, s.c, target.dir, target.resume)
@@ -134,7 +138,7 @@ func (s *callosumSession) hello(ctx context.Context, target sessionTarget) (term
 	commands := callosumSkillCommands(st.Cwd)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state = st
+	s.state, s.handoff = st, target.handoff
 	if running != "" {
 		s.followLocked(client.Snapshot{RunID: running}, false)
 	}
@@ -200,6 +204,9 @@ func (s *callosumSession) State(context.Context) (terminalapi.StateResult, error
 func (s *callosumSession) Abort(ctx context.Context, opID string) error {
 	if opID == "" {
 		return errors.New("no Callosum run is active")
+	}
+	if s.abortTransfer(opID) {
+		return nil
 	}
 	if _, err := s.c.Cancel(ctx, opID); err != nil {
 		return fmt.Errorf("cancel run %s: %w", opID, err)
@@ -269,10 +276,17 @@ func (s *callosumSession) beginStart(text string, images []core.Image) (client.S
 	s.images = files
 	s.starting = true
 	s.watch.Add(1)
-	return client.StartRequest{
+	req := client.StartRequest{
 		RequestID: client.NewRequestID(), Prompt: text, Skills: skills, ConversationID: s.state.SessionID,
 		Upstream: s.upstream, Model: s.model, Effort: s.effort, AxonMCP: s.axonHome, Background: true, Retain: s.retain, Attachments: files.paths,
-	}, nil
+	}
+	if s.handoff != nil && req.ConversationID == "" {
+		req.HandoffOf, req.HandoffSummary = s.handoff.Source, s.handoff.Text
+	}
+	if s.state.ReadOnly {
+		req.ReadOnly, req.Background, req.AxonMCP = true, false, ""
+	}
+	return req, nil
 }
 
 func (s *callosumSession) start(ctx context.Context, req client.StartRequest) (resp client.StartResponse, unsure bool, err error) {
@@ -371,9 +385,9 @@ func (s *callosumSession) changeState(model, effort string, changed bool) {
 	}
 	changed = changed || model != s.state.Model || effort != s.state.Thinking
 	s.state.Model, s.state.Thinking = model, effort
-	id := s.state.SessionID
+	id, readOnly := s.state.SessionID, s.state.ReadOnly
 	s.mu.Unlock()
 	if changed {
-		s.send(terminalapi.Notification{Type: "state_changed", StateChanged: &terminalapi.StateChangedEvent{SessionID: id, Model: model, Thinking: effort}})
+		s.send(terminalapi.Notification{Type: "state_changed", StateChanged: &terminalapi.StateChangedEvent{SessionID: id, Model: model, Thinking: effort, ReadOnly: readOnly}})
 	}
 }

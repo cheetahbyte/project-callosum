@@ -36,6 +36,8 @@ type StartRequest struct {
 	AskDuring       string   `json:"ask_during,omitempty"`
 	FollowUpDuring  string   `json:"follow_up_during,omitempty"`
 	HandoffOf       string   `json:"handoff_of,omitempty"`
+	HandoffSummary  string   `json:"handoff_summary,omitempty"`
+	Aside           bool     `json:"aside,omitempty"`
 	// An omitted NextTurn preserves hosted continuation's next-turn-only behavior.
 	NextTurn   *bool    `json:"next_turn,omitempty"`
 	Questions  bool     `json:"questions,omitempty"`

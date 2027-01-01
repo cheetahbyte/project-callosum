@@ -53,7 +53,7 @@ Press `?` at an empty prompt for an overview. Any key closes it.
 | Ctrl+K, Ctrl+U | Delete to the end or start of the line. |
 | Ctrl+W | Deletes the previous word. |
 | Alt+B, Alt+F | Move by word. |
-| Ctrl+P | Switches to the next model in the catalog. In a menu, moves the selection. |
+| Ctrl+P | Cycles through available models in `/scoped` order. Select at least two to cycle. In a menu, moves the selection. |
 | Shift+Tab | Switches to the next thinking level the model supports. |
 | Ctrl+V | Attaches the [image](#images) on the clipboard. |
 | `@` at the start of a word | Completes [files](#file-references). |

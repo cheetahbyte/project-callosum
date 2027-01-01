@@ -31,6 +31,9 @@ func (s *callosumSession) ModelCatalog(ctx context.Context) (terminalapi.ModelCa
 			return catalog, errors.New(view.Failures[0].Message)
 		}
 	}
+	if catalog.Scoped, err = s.scopedModels(); err != nil {
+		return catalog, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.details = catalog.Details

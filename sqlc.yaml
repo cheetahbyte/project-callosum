@@ -8,6 +8,7 @@ sql:
       - internal/history/attachments.sql
       - internal/history/questions.sql
       - internal/history/side_chat.sql
+      - internal/history/checkpoint.sql
     gen:
       go:
         package: sqldb

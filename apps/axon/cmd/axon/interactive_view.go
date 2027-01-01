@@ -421,7 +421,7 @@ var helpRows = []tui.HelpRow{
 	{Key: "/", What: "commands, skills"},
 	{Key: "@", What: "reference a file"},
 	{Key: "ctrl+v", What: "attach the image on the clipboard"},
-	{Key: "ctrl+p", What: "switch to the next model"},
+	{Key: "ctrl+p", What: "switch to the next model picked with /scoped"},
 	{Key: "shift+tab", What: "switch to the next thinking level"},
 	{Key: "ctrl+f", What: "search the transcript"},
 	{Key: "ctrl+o", What: "show or hide each tool call, every failure, and run stats"},

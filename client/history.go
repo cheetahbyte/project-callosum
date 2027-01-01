@@ -21,6 +21,7 @@ type (
 		Title     string    `json:"title"`
 		State     string    `json:"state"`
 		Updated   time.Time `json:"updated"`
+		SideOf    string    `json:"side_of,omitempty"`
 	}
 	Conversation struct {
 		ID    string `json:"id"`

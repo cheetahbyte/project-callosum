@@ -44,6 +44,8 @@ type Turn struct {
 	Snapshot string
 	Steering []PriorSteering
 	Notices  []PriorNotice
+
+	Checkpoint string
 }
 
 type PriorNotice struct {
@@ -255,6 +257,9 @@ func appendPrompt(msgs []soma.Message, m soma.Message) []soma.Message {
 // messages from the turn's own prompt on, or the trailing user message of
 // the turn before.
 func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error) {
+	if t.Checkpoint != "" {
+		return appendUserText(msgs, t.Checkpoint), nil
+	}
 	if !turnOutcomes[t.Outcome] {
 		return nil, historyError("an earlier turn has an unknown outcome")
 	}

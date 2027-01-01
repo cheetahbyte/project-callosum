@@ -396,6 +396,12 @@ func TestPairedClientGetsNoTerminalDetail(t *testing.T) {
 			t.Errorf("a paired client reads %s: %v", path, err)
 		}
 	}
+	for _, path := range []string{"compact", "handoff"} {
+		err := phone.Call(ctx, "POST", "/v1/conversations/ffffffffffffffffffffffffffffffff/"+path, []byte(`{}`), &struct{}{})
+		if err == nil || !strings.Contains(err.Error(), "no such endpoint") {
+			t.Errorf("a paired client posts %s: %v", path, err)
+		}
+	}
 }
 
 func awaitSubagent(ctx context.Context, t *testing.T, c *callosum.Client, conversation, status string) callosum.Subagent {

@@ -170,3 +170,7 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 ## Axon cutover — Accepted
 
 `axon` opens the Callosum terminal in the current workspace. `--callosum` remains an alias. Resume uses Callosum history only. If the host cannot start, explain the failure rather than falling back to another engine. Keep normal editing, progress, cancellation and detach behavior. Native session files, RPC hosting and standalone execution stay with the separate legacy binary. Test ordinary and explicit invocation, resume and a missing runtime. Homebrew users can install the runtime alone or install Axon with its runtime from the same tap.
+
+## Axon TUI slash commands — Proposed
+
+Restore the eight remaining interactive commands through Callosum. Keep the existing command names, keyboard controls and results. `/context` and `/tasks` inspect real data; `/scoped` filters the picker. `/cd` switches workspace without moving history. `/ro` uses runtime restrictions. `/btw` asks separately without redirecting work. `/compact` reduces active context while preserving recoverable history; `/handoff` continues in a fresh conversation from a summary. Failed or cancelled operations must preserve the current session and drafts. Verify each against its SDK or runtime boundary, without the former engine.

@@ -78,6 +78,8 @@ func (a *attachUI) workVerb(now time.Time) string {
 	switch {
 	case a.compacting:
 		return "Compacting…"
+	case a.handoff:
+		return "Writing the handoff…"
 	case now.Before(a.retryAt):
 		return fmt.Sprintf("Retrying in %ds…", int((a.retryAt.Sub(now)+time.Second-1)/time.Second))
 	case len(a.tools) == 1:

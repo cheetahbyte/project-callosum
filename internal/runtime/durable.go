@@ -277,8 +277,8 @@ func (d admission) historyOptions() history.Options {
 		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
 		Attachments: d.attachments,
 		ModelChoice: requestModelChoice(d.Model),
-		Effort:      d.effort, ContextWindow: d.contextWindow, SideOf: sideOf, SideKind: d.sideKind,
-		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
+		Effort:      d.effort, ContextWindow: d.contextWindow, SideOf: sideOf, SideKind: d.sideKind, SideEnded: d.Aside,
+		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel, HandoffSummary: d.HandoffSummary,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID, ProjectChatWorkID: d.projectChatWorkID,
 		QueuedMessageID:         d.queuedMessageID,
 		ProjectAssignmentWorkID: d.projectAssignmentWorkID, ProjectSessionReplyTo: d.projectSessionReplyTo, AssistantChatID: d.assistantChatID,
@@ -396,6 +396,14 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace stri
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp
+		return d, nil
+	}
+	if d.Aside {
+		latest, err := store.LatestRun(ctx, workspace, conversation)
+		if err != nil {
+			return d, beginError(err, d)
+		}
+		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", latest, history.SideFollowUp
 		return d, nil
 	}
 	return continueSideChat(ctx, store, workspace, d)
@@ -522,7 +530,7 @@ func (d admission) priorTurns(store *history.Store, turns []history.Turn) []infe
 func priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
 	for i, t := range turns {
-		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot, Attachments: sentAttachments(store, t.Attachments)}
+		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot, Checkpoint: t.Checkpoint, Attachments: sentAttachments(store, t.Attachments)}
 		reply := map[string]int{}
 		for j, r := range t.Replies {
 			reply[r.RequestID] = j

@@ -33,6 +33,12 @@ func handoffHeader(conv string, turns, omitted int) string {
 		"Verify the current workspace state instead of assuming it.]", conv, turns, omitted)
 }
 
+func summarizedHandoff(conv, summary string) string {
+	return "[Callosum handoff from conversation " + conv + ": a model-written summary of its work, made when this conversation started. " +
+		"The earlier conversation keeps its full history, and nothing from it will run again. " +
+		"Verify the current workspace state instead of assuming it.]\n\n" + summary
+}
+
 type HandoffSizes struct {
 	Prompts int
 	Context int
@@ -131,12 +137,12 @@ func handoffCall(c Call) string {
 	return line
 }
 
-func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, switchModel bool, now int64) error {
+func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, o Options, now int64) error {
 	c, err := q.LatestConversationTarget(ctx, p.HandoffOf)
 	if err != nil {
 		return err
 	}
-	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model && !switchModel {
+	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model && !o.HandoffModel {
 		return refuse(fmt.Errorf("history: %w", ErrMismatch))
 	}
 	if c.Model != b.Model {
@@ -149,17 +155,16 @@ func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending
 	if err != nil {
 		return refuseRunError(err)
 	}
-	for _, t := range src {
-		var unsettled []string
-		if unsettled, err = q.UnsettledDescendants(ctx, t.RunID); err != nil {
-			return err
-		}
-		if len(unsettled) > 0 {
-			return refuse(fmt.Errorf("history: %w", ErrHandoffDelegating))
-		}
+	if err = settledDescendants(ctx, q, src); err != nil {
+		return err
 	}
 	if p.Unknown, err = unknownOperations(ctx, q, p.HandoffOf); err != nil {
 		return err
+	}
+	if o.HandoffSummary != "" {
+		p.Snapshot = summarizedHandoff(p.HandoffOf, o.HandoffSummary)
+		p.handoff = HandoffSizes{Record: len(p.Snapshot)}
+		return nil
 	}
 	p.Snapshot, p.handoff = buildHandoff(p.HandoffOf, src)
 	return nil

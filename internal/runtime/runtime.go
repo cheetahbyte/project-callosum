@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -228,9 +229,11 @@ type Request struct {
 	Ephemeral                   bool
 	Conversation                string
 	FollowUpDuring              string
+	Aside                       bool
 	NextTurn                    bool
 	ExpectedRunID               string
 	HandoffOf                   string
+	HandoffSummary              string
 	AskDuring                   string
 	Retain                      bool
 	RequestID                   string
@@ -288,6 +291,8 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "ephemeral", Message: "an ephemeral run saves nothing and cannot continue, hand off, ask during or retain saved work"}
 	case exclusive(r.Conversation, r.HandoffOf, r.AskDuring) > 1:
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
+	case r.HandoffSummary != "" && (r.HandoffOf == "" || !validText(r.HandoffSummary, inference.MaxContextBytes)):
+		return false, &inference.InputError{Field: "handoff_summary", Message: "a handoff summary is text and names the conversation it continues"}
 	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
 		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
 	case r.ExpectedRunID != "" && !r.NextTurn:
@@ -297,7 +302,7 @@ func (r *Request) normalize() (limited bool, err error) {
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
 	}
-	if err := r.validateReadOnly(); err != nil {
+	if err := cmp.Or(r.validateAside(limited), r.validateReadOnly()); err != nil {
 		return false, err
 	}
 	if len(r.Attachments) > 0 && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "") {
@@ -324,6 +329,13 @@ func (r Request) validateSessionSettings() error {
 		return machineInput("machine requires an ordinary saved turn and cannot be combined with a per-turn Computer")
 	case r.Questions && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != ""):
 		return &inference.InputError{Field: "questions", Message: "questions need an ordinary saved turn; nothing was started or sent"}
+	}
+	return nil
+}
+
+func (r Request) validateAside(limited bool) error {
+	if r.Aside && (r.Conversation == "" || r.NextTurn || r.FollowUpDuring != "" || r.MaxContextBytes != 0 || r.AxonMCP != "" || admission{Request: r, limited: limited}.agentOptions()) {
+		return &inference.InputError{Field: "aside", Message: "an aside names its conversation, is text-only and takes no limits, retention, machine, MCP server, skills, attachments or questions; nothing was started or sent"}
 	}
 	return nil
 }

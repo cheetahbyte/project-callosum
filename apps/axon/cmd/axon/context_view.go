@@ -4,64 +4,41 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cheetahbyte/axon/internal/core"
-	"github.com/cheetahbyte/axon/internal/terminalapi"
+	"github.com/cheetahbyte/project-callosum/client"
+
 	"github.com/cheetahbyte/axon/internal/tui"
-	"github.com/rivo/uniseg"
 )
 
 const (
-	windowBarMax = 60 // cells of the bar that shows the whole window
-	partBarMax   = 20 // cells of the longest part bar
-	partRows     = 8  // parts listed per category before "+N more"
-	freeSpace    = "Free space"
+	contextBarMax  = 60
+	contextNameCol = 20
 )
 
-// categoryColors are SGR foreground parameters of the terminal's palette;
-// System prompt uses the accent, Free space is dim.
-var categoryColors = map[string]string{
-	"Tools":              "36",
-	"Summary":            "33",
-	"User messages":      "32",
-	"Assistant messages": "34",
-	"Tool results":       "35",
-	"Injected messages":  "93",
+type contextPart struct {
+	name, style, note string
+	bytes             int
 }
 
-func categoryStyle(name string) string {
-	switch name {
-	case "System prompt":
-		return tui.StyleAccent
-	case freeSpace:
-		return tui.StyleDim
-	}
-	if c, ok := categoryColors[name]; ok {
-		return "\x1b[" + c + "m"
-	}
-	return ""
-}
-
-// barCells divides n cells among cats in proportion to their tokens out of
-// total. Every category with tokens gets at least one cell; Free space
-// gets what is left.
-func barCells(cats []terminalapi.ContextCategory, total, n int) []int {
-	cells := make([]int, len(cats))
+func barCells(sizes []int, total, n int) []int {
+	cells := make([]int, len(sizes))
 	if total <= 0 {
 		return cells
 	}
-	used, free := 0, -1
-	for i, c := range cats {
-		if c.Name == freeSpace {
-			free = i
-			continue
-		}
-		if c.Tokens > 0 {
-			cells[i] = max(1, (c.Tokens*n+total/2)/total)
+	used := 0
+	for i, size := range sizes {
+		if size > 0 {
+			cells[i] = max(1, int((int64(size)*int64(n)+int64(total)/2)/int64(total)))
 			used += cells[i]
 		}
 	}
-	if free >= 0 {
-		cells[free] = max(0, n-used)
+	for ; used > n; used-- {
+		widest := 0
+		for i := range cells {
+			if cells[i] > cells[widest] {
+				widest = i
+			}
+		}
+		cells[widest]--
 	}
 	return cells
 }
@@ -77,103 +54,94 @@ func percent(part, total int) string {
 	return fmt.Sprintf("%.0f%%", p)
 }
 
-// contextLines renders /context: one bar for the whole window, a legend,
-// the parts of the system prompt and the tools, and the provider's numbers
-// for the last request. used and window are the status line's figures;
-// window is zero when unknown.
-func contextLines(cats []terminalapi.ContextCategory, used, window int, last *core.Usage, width int) []string { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
-	var shown []terminalapi.ContextCategory
-	for _, c := range cats {
-		if c.Tokens > 0 || c.Name == freeSpace {
-			shown = append(shown, c)
-		}
+func byteSize(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	case n >= 1000:
+		return fmt.Sprintf("%.1f kB", float64(n)/1000)
 	}
-	total := window
-	if total <= 0 {
-		for _, c := range shown {
-			total += c.Tokens
-		}
-	}
+	return fmt.Sprintf("%d B", n)
+}
 
-	// One name column for every section, cut to leave room for the rest.
-	nameW := 0
-	for _, c := range cats {
-		nameW = max(nameW, uniseg.StringWidth(c.Name)+2)
-		for _, p := range c.Parts {
-			nameW = max(nameW, uniseg.StringWidth(tildePath(p.Name)))
-		}
-	}
-	nameW = min(nameW, max(12, width-2-8-2-partBarMax))
-	// mark is "" or a styled glyph and a space, two cells taken from the name.
-	row := func(mark, name, amount, tail string) string {
-		w := nameW
-		if mark != "" {
-			w -= 2
-		}
-		line := "  " + mark + pad(cutWidth(cleanLine(name), w), w) + fmt.Sprintf("%8s", amount)
-		if tail != "" {
-			line += "  " + tail
-		}
-		return line
-	}
+func contextLines(u client.ContextUsage, width int) []string {
 	dim := func(s string) string { return tui.StyleDim + s + tui.StyleReset }
-
-	head := tui.StyleBold + "Context" + tui.StyleReset + "  ~" + tokens(used)
-	if window > 0 {
-		head += dim(" of " + tokens(window) + " tokens · " + percent(used, window))
-	}
-	out := []string{head}
-
-	n := max(10, min(windowBarMax, width-2))
-	var bar strings.Builder
-	for i, cells := range barCells(shown, total, n) {
-		glyph := "━"
-		if shown[i].Name == freeSpace {
-			glyph = "─"
+	row := func(mark, name, amount, tail string) string {
+		w := max(1, min(contextNameCol, width-11)-tui.TextWidth(mark))
+		line := "  " + mark + pad(tui.Truncate(name, w), w) + fmt.Sprintf("%9s", amount)
+		if tail != "" && tui.TextWidth(line)+2+tui.TextWidth(tail) <= width {
+			line += "  " + dim(tail)
 		}
-		bar.WriteString(categoryStyle(shown[i].Name) + strings.Repeat(glyph, cells) + tui.StyleReset)
+		return tui.Truncate(line, width)
+	}
+
+	parts := []contextPart{
+		{name: "User messages", style: "\x1b[32m", bytes: u.User},
+		{name: "Assistant messages", style: "\x1b[34m", bytes: u.Assistant},
+		{name: "Tool calls", style: "\x1b[36m", bytes: u.Calls},
+		{name: "Tool results", style: "\x1b[35m", bytes: u.Results},
+		{name: "Images", style: "\x1b[33m", bytes: u.Images, note: "fixed allowance per image"},
+	}
+	head := tui.StyleBold + "Context" + tui.StyleReset + "  " + byteSize(u.Bytes)
+	if u.Limit > 0 {
+		head += dim(" of " + byteSize(u.Limit) + " · " + percent(u.Bytes, u.Limit))
+	}
+	out := []string{tui.Truncate(head, width)}
+
+	total := max(u.Limit, u.Bytes)
+	sizes := make([]int, len(parts))
+	for i, p := range parts {
+		sizes[i] = p.bytes
+	}
+	n := max(1, min(contextBarMax, width-2))
+	var bar strings.Builder
+	for i, cells := range barCells(sizes, total, n) {
+		bar.WriteString(parts[i].style + strings.Repeat("━", cells) + tui.StyleReset)
+		n -= cells
+	}
+	if u.Limit > u.Bytes {
+		bar.WriteString(dim(strings.Repeat("─", n)))
 	}
 	out = append(out, "  "+bar.String(), "")
 
-	for _, c := range shown {
-		dot := "●"
-		if c.Name == freeSpace {
-			dot = "○"
-		}
-		tail := dim(percent(c.Tokens, total))
-		if c.Note != "" {
-			tail += dim(" · " + cleanLine(c.Note))
-		}
-		out = append(out, row(categoryStyle(c.Name)+dot+tui.StyleReset+" ", c.Name, "~"+tokens(c.Tokens), tail))
-	}
-
-	for _, c := range cats {
-		if len(c.Parts) == 0 {
+	for _, p := range parts {
+		if p.bytes == 0 {
 			continue
 		}
-		out = append(out, "", tui.StyleBold+c.Name+tui.StyleReset)
-		top := max(1, c.Parts[0].Tokens)
-		for i, p := range c.Parts {
-			if i == partRows && len(c.Parts) > partRows+1 {
-				rest := 0
-				for _, q := range c.Parts[i:] {
-					rest += q.Tokens
-				}
-				out = append(out, dim(row("", fmt.Sprintf("+%d more", len(c.Parts)-i), "~"+tokens(rest), "")))
-				break
-			}
-			bar := categoryStyle(c.Name) + strings.Repeat("━", max(1, p.Tokens*partBarMax/top)) + tui.StyleReset
-			out = append(out, row("", tildePath(p.Name), "~"+tokens(p.Tokens), bar))
+		tail := percent(p.bytes, total)
+		if p.note != "" {
+			tail += " · " + p.note
 		}
+		out = append(out, row(p.style+"●"+tui.StyleReset+" ", p.name, byteSize(p.bytes), tail))
 	}
+	if u.Limit > 0 {
+		free := max(0, u.Limit-u.Bytes)
+		out = append(out, row(dim("○")+" ", "Free space", byteSize(free), percent(free, total)))
+	}
+	if u.Masked > 0 {
+		noun := "results"
+		if u.Masked == 1 {
+			noun = "result"
+		}
+		out = append(out, tui.Truncate(dim(fmt.Sprintf("  %d tool %s left out, originally %s", u.Masked, noun, byteSize(u.MaskedBytes))), width))
+	}
+	out = append(out, tui.Truncate(dim("  Instructions and the next prompt also use this space."), width))
 
-	if last != nil {
-		out = append(out, "", tui.StyleBold+"Last request"+tui.StyleReset+dim("  as the provider reported it"),
-			row("", "Uncached input", tokens(last.Input), ""),
-			row("", "Cache read", tokens(last.CacheRead), ""),
-			row("", "Cache write", tokens(last.CacheWrite), ""))
+	out = append(out, "", tui.StyleBold+"Last request"+tui.StyleReset)
+	last := u.LastRequest
+	if last == nil {
+		return append(out, tui.Truncate(dim("  The provider reported no token usage."), width))
 	}
-	return append(out, "", dim("~ estimated at about 4 characters per token"))
+	input := int(last.Input + last.CacheRead + last.CacheWrite)
+	tail := ""
+	if u.WindowTokens > 0 {
+		tail = percent(input, u.WindowTokens) + " of " + tokens(u.WindowTokens) + " window"
+	}
+	return append(out,
+		row("", "Input tokens", tokens(input), tail),
+		row("", "Uncached", tokens(int(last.Input)), ""),
+		row("", "Cache read", tokens(int(last.CacheRead)), ""),
+		row("", "Cache write", tokens(int(last.CacheWrite)), ""))
 }
 
 func pad(s string, w int) string {

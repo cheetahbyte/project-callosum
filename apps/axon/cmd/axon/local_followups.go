@@ -17,7 +17,7 @@ import (
 // unless it can go to the host as steering.
 func (a *attachUI) holdCallosumInput(q core.QueuedMessage) bool {
 	switch {
-	case q.FollowUp:
+	case q.FollowUp, a.compacting, a.handoff && a.running:
 		a.localNext = append(a.localNext, q)
 	case a.opID == "":
 		a.restoreQueueDraft([]core.QueuedMessage{q})

@@ -26,6 +26,7 @@ type (
 		Activity       []ToolActivity  `json:"activity_summary,omitempty"`
 		ChangedPaths   []string        `json:"changed_paths,omitempty"`
 		Retained       bool            `json:"retained"`
+		Compacted      bool            `json:"compacted,omitempty"`
 		Replies        []SavedReply    `json:"replies"`
 	}
 	SavedSteering struct {
@@ -178,6 +179,36 @@ func (c *Client) HandoffRecord(ctx context.Context, conversationID string) (stri
 	}
 	err := c.conversationCall(ctx, http.MethodGet, conversationID, "/handoff", nil, &view)
 	return view.Record, versioned(err, &view.Version)
+}
+
+type (
+	TransferRequest struct {
+		Instructions string `json:"instructions,omitempty"`
+	}
+	Compaction struct {
+		ThroughRunID string `json:"through_run_id"`
+		Summary      string `json:"summary"`
+		BeforeBytes  int    `json:"before_bytes"`
+		AfterBytes   int    `json:"after_bytes"`
+	}
+)
+
+func (c *Client) Compact(ctx context.Context, conversationID string, req TransferRequest) (Compaction, error) {
+	var view struct {
+		Version int `json:"version"`
+		Compaction
+	}
+	err := c.conversationCall(ctx, http.MethodPost, conversationID, "/compact", req, &view)
+	return view.Compaction, versioned(err, &view.Version)
+}
+
+func (c *Client) SummarizeHandoff(ctx context.Context, conversationID string, req TransferRequest) (string, error) {
+	var view struct {
+		Version int    `json:"version"`
+		Summary string `json:"summary"`
+	}
+	err := c.conversationCall(ctx, http.MethodPost, conversationID, "/handoff", req, &view)
+	return view.Summary, versioned(err, &view.Version)
 }
 
 func (c *Client) Subagents(ctx context.Context, conversationID string) ([]Subagent, error) {

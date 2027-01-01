@@ -43,3 +43,15 @@ Follow with adapter wiring for jobs, delegation, MCP and queues after the contra
   - Docs worker: `README.md`, `IMPORT.md`, `GLOSSARY.md`, `CHANGELOG.md`, `docs/` and `scripts/` in `apps/axon`. Call the product Axon TUI; the executable stays `axon`.
 - Homebrew worker owns Formula/ and docs/homebrew.md. One explicit URL tap from this repository, two formulae; Axon installs Callosum too. Verify install recipes locally without installing or publishing. Requires final CLI contract, not the native code.
 - Coordinator owns root docs, CI, comment locks and combined checks. No change to external checkouts, installed binaries or live services.
+
+## Restore the eight TUI slash commands
+
+Each Opus worker owns the corresponding hosted_* and new terminal_callosum_* adapter files plus focused tests. Use targeted, non-overlapping session fields; coordinator owns docs and combined validation. Share backend behavior via SDK not terminal. Verify success, cancellation and errors without live services. Ownership:
+- /compact and /handoff: one worker owns shared context transfer logic, runtime, hosted endpoints and SDK. Preserve original history; do not silently discard unsent work.
+- /context: usage display from existing SDK, honest units.
+- /tasks: list, output and stop scoped jobs using SDK.
+- /btw: side questions isolated from history, idle and live.
+- /scoped: local model picker scope, not inference policy.
+- /cd: switch workspace safely, no process-wide cwd changes or cross-workspace resume.
+- /ro: read-only turns via existing runtime, no background or MCP execution.
+Coordinate before editing shared control flow. No legacy engine revival.

@@ -249,6 +249,21 @@ func (p *Pending) CloseAcceptance(ctx context.Context) ([]Steering, error) {
 	return c.Steering, err
 }
 
+func (s *Store) LatestRun(ctx context.Context, workspace, id string) (string, error) {
+	conv, err := s.resolve(ctx, workspace, id)
+	if err != nil {
+		return "", err
+	}
+	latest, err := s.q.LatestRun(ctx, conv)
+	if err != nil {
+		return "", storageError("read conversation", err)
+	}
+	if len(latest) == 0 {
+		return "", fmt.Errorf("history: %w", ErrNoWorkHistory)
+	}
+	return latest[0], nil
+}
+
 func (s *Store) LiveRun(ctx context.Context, workspace, id string) (string, error) {
 	conv, err := s.resolve(ctx, workspace, id)
 	if err != nil {

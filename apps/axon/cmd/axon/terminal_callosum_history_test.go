@@ -347,11 +347,11 @@ func TestResolveCallosumResumeEmptyIsNew(t *testing.T) {
 func TestFindCallosumConversation(t *testing.T) {
 	pages := map[string]client.ConversationsPage{
 		"":  {Next: "9"},
-		"9": {Conversations: []client.ConversationSummary{{ID: "foreign", Workspace: "/other"}, {ID: "new", Workspace: "/work"}}, Next: "5"},
+		"9": {Conversations: []client.ConversationSummary{{ID: "foreign", Workspace: "/other"}, {ID: "aside", Workspace: "/work", SideOf: "new"}, {ID: "new", Workspace: "/work"}}, Next: "5"},
 		"5": {Conversations: []client.ConversationSummary{{ID: "old", Workspace: "/work"}}},
 	}
 	list := func(after string) (client.ConversationsPage, error) { return pages[after], nil }
-	for _, tt := range []struct{ id, want string }{{"last", "new"}, {"old", "old"}, {"foreign", ""}, {"ol", ""}} {
+	for _, tt := range []struct{ id, want string }{{"last", "new"}, {"old", "old"}, {"aside", "aside"}, {"foreign", ""}, {"ol", ""}} {
 		got, err := findCallosumConversation("/work", tt.id, list)
 		if got != tt.want || (err != nil) != (tt.want == "") {
 			t.Errorf("resume %q = %q, %v; want %q", tt.id, got, err, tt.want)

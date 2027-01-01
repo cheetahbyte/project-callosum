@@ -328,7 +328,7 @@ func readRunProgress(ctx context.Context, store *history.Store, live string) (*R
 }
 
 func contextUsage(ctx context.Context, store *history.Store, workspace, id string) (*ContextUsage, error) {
-	turns, err := store.Show(ctx, workspace, id)
+	turns, err := store.ContextTurns(ctx, workspace, id)
 	if err != nil {
 		return nil, err
 	}

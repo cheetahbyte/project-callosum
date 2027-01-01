@@ -4,33 +4,9 @@ import (
 	"github.com/cheetahbyte/axon/internal/agentinfo"
 )
 
-// ContextResult describes the host's current model context, not its transcript.
-type ContextResult struct {
-	Categories []ContextCategory `json:"categories"`
-	Tokens     int               `json:"context_tokens"`
-	Window     int               `json:"context_window"`
-	LastUsage  *ContextUsage     `json:"last_usage,omitempty"`
-}
-
-// ContextCategory is an estimated token count and its optional breakdown.
-type ContextCategory struct {
-	Name   string            `json:"name"`
-	Tokens int               `json:"tokens"`
-	Note   string            `json:"note,omitempty"`
-	Parts  []ContextCategory `json:"parts,omitempty"`
-}
-
-// ContextUsage is the provider's input count for the last request in context.
-type ContextUsage struct {
-	Input      int `json:"input"`
-	CacheRead  int `json:"cache_read"`
-	CacheWrite int `json:"cache_write"`
-}
-
-// HandoffResult is the document saved by the old session and its log-side path.
 type HandoffResult struct {
-	Path string `json:"path"`
-	Text string `json:"text"`
+	Source string `json:"source"`
+	Text   string `json:"text"`
 }
 
 // ModelResult is the response to set_model.
