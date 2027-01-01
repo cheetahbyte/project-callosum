@@ -2,6 +2,12 @@
 
 Command-line usage and workflow reference for Project Callosum. For quick setup, see the [README](../README.md); for design principles and target architecture, see [Architecture](architecture.md).
 
+## Axon TUI
+
+Run `axon` in a trusted workspace with `callosum` on `PATH`. Axon starts a workspace host if needed. Configure inference with `callosum soma connect` before sending prompts. `axon -c` continues the latest Callosum conversation in the workspace; `axon --resume ID` selects one. The old `--callosum` flag is optional. Closing the terminal detaches rather than cancelling active work.
+
+This executable does not open native Axon logs or provide the old `axon rpc` server. Keep a separate legacy binary for those workflows. No native conversations are automatically imported.
+
 ## Headless commands
 
 With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the [managed server](managed-hosting.md).

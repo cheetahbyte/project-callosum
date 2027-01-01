@@ -49,21 +49,6 @@ func FindCompleteToken(text string, cur int) (CompleteToken, bool) {
 	return CompleteToken{start, cur, typed, false}, true
 }
 
-// FindCDToken starts the token after the first separator so completion also
-// replaces the others, which /cd would take as part of a relative path.
-func FindCDToken(text string, cur int) (CompleteToken, bool) {
-	const start = len("/cd ")
-	if cur != len(text) || len(text) <= start || !strings.HasPrefix(text, "/cd") || text[3] != ' ' && text[3] != '\t' || strings.ContainsAny(text, "\n\r") {
-		return CompleteToken{}, false
-	}
-	typed := strings.TrimLeft(text[start:], " \t")
-	name := typed[strings.LastIndexByte(typed, '/')+1:]
-	if name == "" || name == "." || name == ".." || name == "~" || strings.ContainsAny(name, " \t") {
-		return CompleteToken{}, false
-	}
-	return CompleteToken{start, len(text), typed, false}, true
-}
-
 // ApplyCompletion replaces the token in text with insert, followed by a space
 // when the entry takes arguments, and returns the new text with the cursor
 // after the insertion. A space that already follows the token is reused.

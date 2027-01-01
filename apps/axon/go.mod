@@ -7,7 +7,6 @@ require (
 	github.com/cheetahbyte/project-callosum v0.2.7-0.20270101132207-52c3e0b43d8f
 	github.com/cheetahbyte/soma v0.1.4-0.20261224101216-38f4fcff3d94
 	github.com/rivo/uniseg v0.4.7
-	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 )

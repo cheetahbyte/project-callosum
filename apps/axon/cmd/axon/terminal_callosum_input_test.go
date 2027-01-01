@@ -20,7 +20,7 @@ func startCallosumConversation(t *testing.T) (*callosumHost, *conversation) {
 	t.Setenv("AXON_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	h, s := startCallosumSession(t)
-	c := converse(t, &memorySession{notes: s.notes}, s, sessionTarget{dir: h.workspace, callosum: true}, terminalapi.StateResult{Cwd: h.workspace, RuntimeUpdates: true})
+	c := converse(t, &memorySession{notes: s.notes}, s, sessionTarget{dir: h.workspace}, terminalapi.StateResult{Cwd: h.workspace, RuntimeUpdates: true})
 	c.say("one")
 	c.expectStart(h, "one")
 	return h, c
@@ -304,7 +304,7 @@ func TestCallosumCtrlEEditsTheDraft(t *testing.T) {
 	for name, running := range map[string]bool{"idle": false, "running": true} {
 		t.Run(name, func(t *testing.T) {
 			a := hostedShortcutUI()
-			a.localHost, a.target.callosum, a.running = false, true, running
+			a.running = running
 			a.editor.SetTextAt("first line\nsecond", 1)
 			a.key(tui.Key{Name: "ctrl+e"})
 			a.key(tui.Key{Rune: '!'})
@@ -317,7 +317,6 @@ func TestCallosumCtrlEEditsTheDraft(t *testing.T) {
 
 func TestCallosumCtrlEKeepsAnAttachmentOnlyDraft(t *testing.T) {
 	a := hostedShortcutUI()
-	a.localHost, a.target.callosum = false, true
 	if err := a.editor.AddAttachment(core.Image{Name: "image.png"}); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +328,6 @@ func TestCallosumCtrlEKeepsAnAttachmentOnlyDraft(t *testing.T) {
 
 func TestCallosumCtrlEDetachesWithAnEmptyPrompt(t *testing.T) {
 	a := hostedShortcutUI()
-	a.localHost, a.target.callosum = false, true
 	a.key(tui.Key{Name: "ctrl+e"})
 	if !a.quitting || a.picker != nil {
 		t.Fatalf("after Ctrl+E: quitting %v, picker open %v", a.quitting, a.picker != nil)
@@ -338,7 +336,7 @@ func TestCallosumCtrlEDetachesWithAnEmptyPrompt(t *testing.T) {
 
 func TestCallosumInputWhileARunStarts(t *testing.T) {
 	a := hostedShortcutUI()
-	a.localHost, a.target.callosum, a.sending = false, true, true
+	a.sending = true
 	a.editor.SetText("correct it")
 	a.key(tui.Key{Name: "enter"})
 	if a.editor.Text() != "correct it" {
@@ -351,20 +349,38 @@ func TestCallosumInputWhileARunStarts(t *testing.T) {
 }
 
 func TestCallosumHintNamesTheRunKeys(t *testing.T) {
-	a := attachUI{target: sessionTarget{callosum: true}}
-	if got := plain([]string{a.remoteHint(80)})[0]; got != "Callosum" {
+	a := hostedShortcutUI()
+	a.screen.EndStart()
+	hint := func() string { return plainText([]string{a.idleHint("")}) }
+	if got := hint(); got != "Callosum" {
 		t.Errorf("idle hint = %q", got)
 	}
 	a.running = true
-	if got := plain([]string{a.remoteHint(80)})[0]; !strings.Contains(got, "Callosum · enter steer · alt+enter queue") || strings.Contains(got, "alt+↑") {
+	if got := hint(); !strings.Contains(got, "Callosum · enter steer · alt+enter queue") || strings.Contains(got, "alt+↑") {
 		t.Errorf("run hint = %q", got)
 	}
 	a.queued = []core.QueuedMessage{{Display: "sent"}}
-	if got := a.remoteHint(80); strings.Contains(got, "alt+↑") {
+	if got := hint(); strings.Contains(got, "alt+↑") {
 		t.Errorf("hint offers to take back a sent correction: %q", got)
 	}
 	a.localNext = []core.QueuedMessage{{Display: "next"}}
-	if got := a.remoteHint(80); !strings.Contains(got, "alt+↑ edit queue") {
+	if got := hint(); !strings.Contains(got, "alt+↑ edit queue") {
 		t.Errorf("hint hides Alt+Up: %q", got)
+	}
+}
+
+func TestCallosumHintFitsItsRoom(t *testing.T) {
+	a := hostedShortcutUI()
+	a.screen.EndStart()
+	a.localNext = []core.QueuedMessage{{Display: "next"}}
+	for _, running := range []bool{false, true} {
+		a.running = running
+		for a.width = 1; a.width <= 100; a.width++ {
+			const left = "Model"
+			room := max(0, tui.HintRoom(a.boxWidth(), left))
+			if got := a.idleHint(left); tui.TextWidth(got) > room {
+				t.Errorf("width %d, running %v: hint %q is wider than %d", a.width, running, got, room)
+			}
+		}
 	}
 }

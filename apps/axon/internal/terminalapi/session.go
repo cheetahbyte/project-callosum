@@ -1,14 +1,6 @@
-// Package terminalapi holds the values a terminal exchanges with a session,
-// whatever backend serves it. Its JSON tags match Axon's RPC protocol, which
-// sends several of these values as they are. It runs nothing and must not
-// import a backend.
 package terminalapi
 
-import (
-	"encoding/json"
-
-	"github.com/cheetahbyte/axon/internal/core"
-)
+import "github.com/cheetahbyte/axon/internal/core"
 
 // StateResult is the session state when a terminal opens it or asks for it.
 type StateResult struct {
@@ -26,7 +18,6 @@ type StateResult struct {
 	Aborted          bool            `json:"aborted,omitempty"`
 	Live             *LiveState      `json:"live,omitempty"`
 	PendingQuestions []QuestionEvent `json:"pending_questions,omitempty"`
-	Clients          []ClientInfo    `json:"clients,omitempty"`
 	ContextTokens    int             `json:"context_tokens,omitempty"`
 	ContextWindow    int             `json:"context_window,omitempty"`
 	ChecksFailing    bool            `json:"checks_failing,omitempty"`
@@ -70,45 +61,16 @@ type HelloResult struct {
 	State    StateResult    `json:"state"`
 	Warnings []string       `json:"warnings"`
 	Commands []SlashCommand `json:"commands"`
-	ClientID string         `json:"client_id,omitempty"`
-	Clients  []ClientInfo   `json:"clients,omitempty"`
 	// Driver is set by a server that shares the session with another driver,
 	// such as glia's control broker: "user" when this client may give
 	// instructions, "bot" when it may only watch. Empty when control is not shared.
 	Driver string `json:"driver"`
 }
 
-// ClientInfo describes one client attached to the session.
-type ClientInfo struct {
-	ID    string `json:"id"`
-	Kind  string `json:"kind,omitempty"`
-	Label string `json:"label,omitempty"`
-}
-
-// Work is what a session still runs without a client: an operation, and the
-// background commands and agents that outlive it.
-type Work struct {
-	Running bool // a root operation is active
-	Jobs    int  // background commands
-	Agents  int  // subagents
-}
-
-// Busy reports whether stopping the session now would stop work.
-func (w Work) Busy() bool { return w.Running || w.Jobs != 0 || w.Agents != 0 }
-
 // LiveState is the in-flight reply snapshot in StateResult.Live.
 type LiveState struct {
-	Text           string         `json:"text"`
-	Thinking       string         `json:"thinking"`
-	StreamingCalls []string       `json:"streaming_calls"`
-	RunningCalls   []LiveToolCall `json:"running_calls"`
-	Truncated      bool           `json:"truncated"`
-}
-
-// LiveToolCall is a running call in LiveState.RunningCalls.
-type LiveToolCall struct {
-	Call         json.RawMessage `json:"call"`
-	ParentCallID string          `json:"parent_call_id"`
+	Text     string `json:"text"`
+	Thinking string `json:"thinking"`
 }
 
 // SlashCommand describes a completion. Name excludes the leading slash.

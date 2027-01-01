@@ -8,7 +8,7 @@ import (
 )
 
 func TestHostedModelPickerSelectsCurrentModel(t *testing.T) {
-	a := attachUI{localHost: true, state: terminalapi.StateResult{Model: "second/model"}}
+	a := attachUI{state: terminalapi.StateResult{Model: "second/model"}}
 	a.applyModelCatalog(terminalapi.ModelCatalog{Models: []string{"first/model", "second/other", "second/model"}})
 	a.openModelPicker()
 	item, done := a.picker.Handle(tui.Key{Name: "enter"})
@@ -18,7 +18,7 @@ func TestHostedModelPickerSelectsCurrentModel(t *testing.T) {
 }
 
 func TestHostedScopedPickerKeepsUnavailableMarksEditable(t *testing.T) {
-	a := attachUI{localHost: true, state: terminalapi.StateResult{Model: "demo/current"}}
+	a := attachUI{state: terminalapi.StateResult{Model: "demo/current"}}
 	a.applyModelCatalog(terminalapi.ModelCatalog{Models: []string{"demo/current"}, Scoped: []string{"removed/model"}})
 	a.hostedScoped()
 	marked := a.picker.Marked()
@@ -29,7 +29,7 @@ func TestHostedScopedPickerKeepsUnavailableMarksEditable(t *testing.T) {
 
 func TestHostedEffortPickerSelectsCurrentLevel(t *testing.T) {
 	levels := []string{"off", "low", "high"}
-	a := attachUI{localHost: true, state: terminalapi.StateResult{Levels: levels, Thinking: "high"}}
+	a := attachUI{state: terminalapi.StateResult{Levels: levels, Thinking: "high"}}
 	a.openEffortPicker()
 	item, done := a.picker.Handle(tui.Key{Name: "enter"})
 	if !done || item == nil || item.Value != "high" {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"os"
 	"slices"
 	"testing"
@@ -35,14 +36,17 @@ func TestWithResumeToken(t *testing.T) {
 }
 
 func TestResumeArgv(t *testing.T) {
-	if got := resumeArgv("/bin/axon", "/h/.axon", ""); !slices.Equal(got, []string{"env", "AXON_HOME=/h/.axon", "/bin/axon"}) {
+	if got := resumeArgv("/bin/axon", "/h/.axon", "", ""); !slices.Equal(got, []string{"env", "AXON_HOME=/h/.axon", "/bin/axon"}) {
 		t.Fatalf("new session: %q", got)
 	}
-	if got := resumeArgv("/bin/axon", "/h/.axon", "abc"); !slices.Equal(got, []string{"env", "AXON_HOME=/h/.axon", "/bin/axon", "--resume", "abc"}) {
+	if got := resumeArgv("/bin/axon", "/h/.axon", "", "abc"); !slices.Equal(got, []string{"env", "AXON_HOME=/h/.axon", "/bin/axon", "--resume", "abc"}) {
 		t.Fatalf("saved session: %q", got)
 	}
+	if got := resumeArgv("/bin/axon", "/h/.axon", "/h/data", "abc"); !slices.Equal(got, []string{"env", "AXON_HOME=/h/.axon", "CALLOSUM_HOME=/h/data", "/bin/axon", "--resume", "abc"}) {
+		t.Fatalf("with a data directory: %q", got)
+	}
 	for _, exe := range []string{"", "/a=b/axon"} {
-		if got := resumeArgv(exe, "/h", ""); got != nil {
+		if got := resumeArgv(exe, "/h", "", ""); got != nil {
 			t.Errorf("exe %q: %q", exe, got)
 		}
 	}
@@ -54,15 +58,30 @@ func TestQuitClearsResume(t *testing.T) {
 		u    *attachUI
 		want bool
 	}{
-		{"user quit", &attachUI{localHost: true, userQuit: true}, true},
-		{"signal quit", &attachUI{localHost: true, userQuit: true, signalQuit: true}, false},
-		{"other", &attachUI{localHost: true}, false},
-		{"none", &attachUI{}, false},
-		{"restart", &attachUI{localHost: true, userQuit: true, restartHosted: &hostedRestartPlan{}}, false},
+		{"user quit", &attachUI{userQuit: true}, true},
+		{"signal quit", &attachUI{userQuit: true, signalQuit: true}, false},
+		{"other", &attachUI{}, false},
+		{"restart", &attachUI{userQuit: true, restartHosted: &hostedRestartPlan{}}, false},
 	}
 	for _, c := range cases {
 		if got := c.u.quitClearsResume(); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
 		}
+	}
+}
+
+func TestResumeReportNamesTheCallosumHome(t *testing.T) {
+	const token = "dummy-token-replace-me"
+	old := resumeToken
+	resumeToken = token
+	t.Cleanup(func() { resumeToken = old })
+	isolateHomes(t)
+	out, term := openTestTerminal(t)
+	term.SetResumeToken(token)
+	a := hostedShortcutUI()
+	a.term, a.state.SessionID, a.state.Cwd = term, "conv", t.TempDir()
+	a.reportResume(true)
+	for _, arg := range []string{"CALLOSUM_HOME=" + os.Getenv("CALLOSUM_HOME"), "--resume", "conv"} {
+		out.expect(t, base64.StdEncoding.EncodeToString([]byte(arg)))
 	}
 }

@@ -1,17 +1,13 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/cheetahbyte/axon/internal/mermaid"
-	"github.com/cheetahbyte/axon/internal/trace"
-	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
 // commands is filled from init() in this package's files. The entry under
@@ -23,11 +19,21 @@ var usageArgs = map[string]string{"mcp": "list | login <server>"}
 
 var version = "dev"
 
+const legacyNote = "belonged to Axon's native engine, which this version does not include; use a legacy Axon binary for it"
+
+var legacyCommands = map[string]string{
+	"ask":    legacyNote + ", or `callosum` to run one prompt",
+	"attach": legacyNote,
+	"guest":  legacyNote,
+	"host":   legacyNote,
+	"rpc":    legacyNote,
+	"login":  "is not needed: Callosum holds the model connection; run `callosum soma connect`",
+	"update": "is not available; update Axon the way you installed it",
+}
+
 const shortSHA = 7
 
 func init() {
-	soma.Program = "axon"
-	soma.Version = version
 	commands["version"] = func([]string) int {
 		fmt.Println("axon", buildLabel())
 		return 0
@@ -43,36 +49,20 @@ func buildLabel() string {
 	return "@ " + version
 }
 
-// traceVersion is the service.version of exported spans: the short build
-// commit, with -dirty for a modified tree, or version when there is none.
-func traceVersion() string {
-	commit, modified := buildCommit()
-	if commit == "" {
-		return version
-	}
-	if modified {
-		return short(commit) + "-dirty"
-	}
-	return short(commit)
-}
-
 func main() {
 	mermaid.RunHelper()
 	resumeToken = takeResumeToken()
-	trace.InitFromEnv(traceVersion())
-	code := dispatch(os.Args[1:])
-	if trace.DefaultExporter() != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = trace.Wait(ctx)
-		cancel()
-	}
-	os.Exit(code)
+	os.Exit(dispatch(os.Args[1:]))
 }
 
 func dispatch(args []string) int {
 	name, rest := "", args
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		name, rest = args[0], args[1:]
+	}
+	if note, ok := legacyCommands[name]; ok {
+		fmt.Fprintf(os.Stderr, "axon: %s %s\n", name, note)
+		return 2
 	}
 	run, ok := commands[name]
 	if !ok {

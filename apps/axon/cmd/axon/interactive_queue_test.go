@@ -193,12 +193,13 @@ func TestAltUpRecallsQueuedDraftsBeforeTheDraft(t *testing.T) {
 		queueDraft: []core.QueuedMessage{{Display: "first"}, {Display: "second"}},
 	}
 	a.editor.SetText("draft")
-	if !a.hasQueued() {
-		t.Fatal("hasQueued() = false with waiting drafts")
+	a.running = true
+	if got := a.idleHint(""); !strings.Contains(got, "alt+↑ edit queue") {
+		t.Fatalf("hint with waiting drafts = %q", got)
 	}
 	a.key(tui.Key{Name: "up", Alt: true})
-	if a.hasQueued() {
-		t.Error("hasQueued() = true after Alt+Up")
+	if got := a.idleHint(""); strings.Contains(got, "alt+↑") || len(a.queueDraft) != 0 {
+		t.Errorf("after Alt+Up: hint %q, %d drafts waiting", got, len(a.queueDraft))
 	}
 	if got := a.editor.Text(); got != "first\n\nsecond\n\ndraft" {
 		t.Errorf("editor text = %q, want %q", got, "first\n\nsecond\n\ndraft")

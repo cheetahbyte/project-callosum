@@ -1,8 +1,16 @@
-# Axon
+# Axon TUI
 
-Axon is a terminal coding agent. This glossary defines its content-retrieval vocabulary.
+Axon TUI is the terminal client of Callosum. This glossary defines its own terms. Callosum's are in the [project glossary](../../GLOSSARY.md).
 
 ## Language
+
+**Axon TUI**:
+The product. Its executable is `axon`.
+_Avoid_: Axon agent, Axon engine
+
+**Native engine**:
+The agent engine that earlier Axon versions contained. It is not part of this tree.
+_Avoid_: Local mode
 
 **Direct fetch**:
 Retrieval of readable page content without executing the page's JavaScript.

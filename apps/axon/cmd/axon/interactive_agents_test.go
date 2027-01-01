@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -47,12 +46,5 @@ func TestAgentRowsShowModelAndActivity(t *testing.T) {
 	rows := agentRows([]agentinfo.Info{{ID: "a", Nick: "Mochi", Name: "Explore", Model: "claude-sonnet-4-5", State: agentinfo.StateWorking, Activity: "Read(a.go)", Detail: "private transcript"}}, time.Now())
 	if len(rows) != 1 || rows[0].Name != "Mochi" || rows[0].Model != "Sonnet 4.5" || rows[0].Activity != "Read(a.go)" {
 		t.Fatalf("rows = %+v", rows)
-	}
-}
-
-func TestAgentActivityRendersLikeTheHeader(t *testing.T) {
-	got := agentActivity("read", json.RawMessage(`{"path":"internal/tui/frame.go"}`))
-	if got != "Read(internal/tui/frame.go)" {
-		t.Errorf("activity = %q", got)
 	}
 }

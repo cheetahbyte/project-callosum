@@ -15,26 +15,9 @@ const (
 // the logo's rows, then the version line, which is always the last row. A
 // terminal narrower than the logo gets the version line alone, with the name.
 func StartHeader(width int, version string, light bool) []string {
-	return StartHeaderWithUpdate(width, version, light, false)
-}
-
-// StartHeaderWithUpdate adds the optional update notice beside the build label.
-func StartHeaderWithUpdate(width int, version string, light, update bool) []string {
 	name := escapeAll(version)
 	if width < minLogoWidth {
 		name = "axon " + name
-	}
-	if update {
-		notice := "↑ axon update"
-		if width >= 50 {
-			notice = "↑ Update available: axon update"
-		}
-		if width >= 30 {
-			name += "  ·  "
-		} else {
-			name = "axon "
-		}
-		name += StyleDimOff + "\x1b[32m" + notice + StyleFgOff
 	}
 	if width < minLogoWidth {
 		return []string{StyleDim + truncate(name, max(1, width-1)) + StyleDimOff}

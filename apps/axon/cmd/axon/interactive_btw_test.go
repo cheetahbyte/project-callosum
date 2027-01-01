@@ -2,62 +2,62 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"net"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cheetahbyte/axon/internal/rpc"
+	"github.com/cheetahbyte/axon/internal/core"
 	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
 
-// btwHost is the far end of an attached client's connection.
+type asideCall struct {
+	ctx      context.Context
+	question string
+	reply    chan asideResult
+}
+
+func (c asideCall) answer(text string, err error) { c.reply <- asideResult{text, err} }
+
+type asideSession struct {
+	coreSession
+	calls chan asideCall
+}
+
+func (s asideSession) Aside(ctx context.Context, question string) (string, core.Usage, error) {
+	c := asideCall{ctx, question, make(chan asideResult, 1)}
+	s.calls <- c
+	select {
+	case r := <-c.reply:
+		return r.answer, core.Usage{}, r.err
+	case <-ctx.Done():
+		return "", core.Usage{}, ctx.Err()
+	}
+}
+
 type btwHost struct {
-	t   *testing.T
-	dec *json.Decoder
-	enc *json.Encoder
+	t     *testing.T
+	calls chan asideCall
 }
 
 func btwUI(t *testing.T) (*attachUI, btwHost) {
 	t.Helper()
-	client, server := net.Pipe()
-	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
-	if err := server.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	a := &attachUI{screen: tui.NewScreen(nil), width: 80, editor: tui.NewEditor(nil), md: tui.NewMarkdown(80),
-		term: &tui.Terminal{}, client: axonSession{Client: rpc.NewClient(client, client)}, rpcResults: make(chan attachRPCResult, 4)}
+	a := hostedShortcutUI()
+	h := btwHost{t, make(chan asideCall, 4)}
+	a.client = asideSession{calls: h.calls}
 	t.Cleanup(a.closeHostedBtw)
-	return a, btwHost{t, json.NewDecoder(server), json.NewEncoder(server)}
+	return a, h
 }
 
-// asked reads the next aside request and returns its ID.
-func (h btwHost) asked(question string) int {
+func (h btwHost) asked(question string) asideCall {
 	h.t.Helper()
-	var req struct {
-		ID     int
-		Method string
-		Params struct{ Question string }
+	c := callosumReceive(h.t, h.calls, "side question "+question)
+	if c.question != question {
+		h.t.Fatalf("asked %q, want %q", c.question, question)
 	}
-	if err := h.dec.Decode(&req); err != nil || req.Method != "aside" || req.Params.Question != question {
-		h.t.Fatalf("aside request = %+v (%v), want %q", req, err, question)
-	}
-	return req.ID
-}
-
-func (h btwHost) send(v any) {
-	h.t.Helper()
-	if err := h.enc.Encode(v); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
-func (h btwHost) answer(id int, asideID, answer string) {
-	h.send(map[string]any{"id": id, "result": map[string]string{"aside_id": asideID}})
-	h.send(map[string]string{"type": "aside_finished", "aside_id": asideID, "answer": answer})
+	return c
 }
 
 func nextRPCResult(t *testing.T, a *attachUI) attachRPCResult {
@@ -81,7 +81,7 @@ func TestBtwEscCancelsThePendingSideQuestionOnce(t *testing.T) {
 	a, h := btwUI(t)
 	before := a.screen.NextSeq()
 	a.hostedBtw("what is this?")
-	h.asked("what is this?")
+	asked := h.asked("what is this?")
 	if panel := asideText(a, 60, 10); !strings.Contains(panel, "what is this?") || !strings.Contains(panel, "Waiting for an answer") {
 		t.Fatalf("waiting panel: %q", panel)
 	}
@@ -91,6 +91,9 @@ func TestBtwEscCancelsThePendingSideQuestionOnce(t *testing.T) {
 	}
 	if a.btw != nil || a.hostedBtwKey(tui.Key{Name: "esc"}) {
 		t.Fatal("the side question is still pending, so the next Esc would not reach the run")
+	}
+	if asked.ctx.Err() == nil {
+		t.Fatal("Esc left the side question running")
 	}
 	if side.view == nil || a.screen.NextSeq() != before {
 		t.Fatal("opening or cancelling the aside wrote to the transcript")
@@ -113,7 +116,7 @@ func TestBtwAnswerStaysInThePanelDuringAStreamingReply(t *testing.T) {
 	a.mdStarted = true
 	before := a.screen.NextSeq()
 	a.hostedBtw("why go?")
-	h.answer(h.asked("why go?"), "c1/a1", "Because it is **simple**.")
+	h.asked("why go?").answer("Because it is **simple**.", nil)
 	nextRPCResult(t, a).fn()
 	panel := asideText(a, 60, 10)
 	if !strings.Contains(panel, "why go?") || !strings.Contains(panel, "Because it is simple.") || strings.Contains(panel, "Waiting") || a.btw.pending {
@@ -130,7 +133,7 @@ func TestBtwAnswerStaysInThePanelDuringAStreamingReply(t *testing.T) {
 func TestBtwAnswerForAClosedAsideIsDropped(t *testing.T) {
 	a, h := btwUI(t)
 	a.hostedBtw("q")
-	h.answer(h.asked("q"), "c1/a1", "stale")
+	h.asked("q").answer("stale", nil)
 	r := nextRPCResult(t, a)
 	a.closeHostedBtw()
 	before := a.screen.NextSeq()
@@ -143,7 +146,7 @@ func TestBtwAnswerForAClosedAsideIsDropped(t *testing.T) {
 func TestBtwCanBeAskedAgainAfterAFailure(t *testing.T) {
 	a, h := btwUI(t)
 	a.hostedBtw("q")
-	h.send(map[string]any{"id": h.asked("q"), "error": map[string]any{"code": "failed", "message": "rate limited"}})
+	h.asked("q").answer("", errors.New("rate limited"))
 	nextRPCResult(t, a).fn()
 	if panel := asideText(a, 80, 10); !strings.Contains(panel, "Side question failed") || !strings.Contains(panel, "rate limited") {
 		t.Fatalf("failed panel: %q", panel)
@@ -193,6 +196,7 @@ func TestOpeningAnotherPanelCancelsThePendingAside(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _ := btwUI(t)
+			a.client = nil
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			a.btw = &hostedAside{cancel: cancel, pending: true}

@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
-	"time"
 
 	"github.com/cheetahbyte/axon/internal/tui"
 )
@@ -18,7 +15,6 @@ type hostedKeys struct {
 	hostedKeysContext     context.Context
 	hostedCancel          context.CancelFunc
 	hostedExternalResults chan extEditResult
-	hostedRunOnPending    bool
 }
 
 func (a *attachUI) startHostedKeys() {
@@ -47,7 +43,7 @@ func (a *attachUI) openHostedEditor() {
 		return
 	}
 	cmd := exec.CommandContext(a.hostedKeysContext, "/bin/sh", "-c", line+` "$@"`, line, path) // #nosec G204 -- command is user-supplied; running it is the tool's purpose
-	a.runHostedExternal(cmd, path, "")
+	a.runHostedExternal(cmd, path)
 }
 
 func writeHostedDraft(text string) (string, error) {
@@ -66,7 +62,7 @@ func writeHostedDraft(text string) (string, error) {
 	return f.Name(), nil
 }
 
-func (a *attachUI) runHostedExternal(cmd *exec.Cmd, path, sandbox string) {
+func (a *attachUI) runHostedExternal(cmd *exec.Cmd, path string) {
 	held, err := a.term.Suspend()
 	// Keys already queued from startup precede any newly drained keys.
 	a.bootKeys = append(a.bootKeys, held...)
@@ -82,15 +78,15 @@ func (a *attachUI) runHostedExternal(cmd *exec.Cmd, path, sandbox string) {
 	results := make(chan extEditResult, 1)
 	a.hostedExternalResults = results
 	go func() {
-		results <- runHostedExternalCommand(cmd, path, sandbox)
+		results <- runHostedExternalCommand(cmd, path)
 	}()
 }
 
-func runHostedExternalCommand(cmd *exec.Cmd, path, sandbox string) extEditResult {
+func runHostedExternalCommand(cmd *exec.Cmd, path string) extEditResult {
 	if path != "" {
 		defer func() { _ = os.Remove(path) }()
 	}
-	r := extEditResult{remote: sandbox, err: cmd.Run()}
+	r := extEditResult{err: cmd.Run()}
 	if r.err == nil && path != "" {
 		var b []byte
 		b, r.err = os.ReadFile(path) // #nosec G304 -- path is user- or session-supplied; reading it is the tool's purpose
@@ -110,11 +106,6 @@ func (a *attachUI) finishHostedExternal(r extEditResult) {
 		a.screen.DropHistoryPages()
 	}
 	switch {
-	case r.remote != "":
-		a.reportResume(true)
-		if r.err != nil {
-			a.notice(tui.StyleError, fmt.Sprintf("Cannot attach to %s (%v). Try axon attach -- glia rpc --broker %s.", r.remote, r.err, r.remote))
-		}
 	case r.err != nil:
 		a.notice(tui.StyleWarn, fmt.Sprintf("The editor failed (%v); the prompt is unchanged.", r.err))
 	case r.text != a.editor.Text():
@@ -124,118 +115,6 @@ func (a *attachUI) finishHostedExternal(r extEditResult) {
 	}
 	a.screen.Invalidate()
 	a.drawAll()
-}
-
-// reportHostedResume tells the terminal again how to resume this session,
-// after a sandbox client had the terminal.
-func (a *attachUI) hostedRunOnIdle() bool {
-	if a.running {
-		a.notice(tui.StyleWarn, "Wait for the run to finish, or press Esc to abort it.")
-		return false
-	}
-	return true
-}
-
-func (a *attachUI) openHostedRunOn(items []tui.Item, pick func(tui.Item)) {
-	a.resetHostedFiles()
-	a.menu = nil
-	a.picker, a.pick = tui.NewPicker("Run on", items), pick
-}
-
-func (a *attachUI) loadHostedRunOn(create bool) {
-	if !a.hostedRunOnIdle() {
-		return
-	}
-	if a.hostedRunOnPending {
-		a.notice(tui.StyleWarn, "Glia is still working.")
-		return
-	}
-	glia, err := exec.LookPath("glia")
-	if err != nil {
-		a.openHostedRunOn([]tui.Item{{Label: "Local", Mark: true, Detail: "Install Glia to use sandboxes"}}, func(tui.Item) {})
-		return
-	}
-	args := []string{"list", "--json"}
-	status := "Loading sandboxes…"
-	if create {
-		args = []string{"start", "--no-attach", "--json"}
-		status = "Creating sandbox… Esc hides progress without stopping Glia."
-	}
-	a.openHostedRunOn([]tui.Item{{Label: status}}, func(tui.Item) {})
-	panel, ctx, dir, results := a.picker, a.hostedKeysContext, a.state.Cwd, a.rpcResults
-	a.hostedRunOnPending = true
-	go func() {
-		cmd := exec.CommandContext(ctx, glia, args...)
-		cmd.Dir, cmd.WaitDelay = dir, time.Second
-		data, err := cmd.Output()
-		r := runOnResult{panel: panel}
-		switch {
-		case err != nil:
-			var exit *exec.ExitError
-			if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-				err = errors.New(strings.TrimSpace(string(exit.Stderr)))
-			}
-			r.err = fmt.Errorf("glia %s: %w", args[0], err)
-		case create:
-			r.id, r.err = newSandboxID(data)
-		default:
-			r.items, r.err = runOnItems(data)
-		}
-		select {
-		case results <- attachRPCResult{fn: func() { a.finishHostedRunOn(r); a.drawAll() }}:
-		case <-ctx.Done():
-		}
-	}()
-}
-
-func (a *attachUI) finishHostedRunOn(r runOnResult) {
-	a.hostedRunOnPending = false
-	active := a.picker == r.panel
-	if active {
-		a.picker, a.pick = nil, nil
-	}
-	switch {
-	case r.err != nil:
-		a.notice(tui.StyleError, r.err.Error())
-	case !active:
-		if r.id != "" {
-			a.notice(tui.StyleDim, "Sandbox "+r.id+" is ready. Press Ctrl+E to attach.")
-		}
-	case r.id != "":
-		a.attachHostedSandbox(r.id)
-	default:
-		a.openHostedRunOn(r.items, a.chooseHostedRunOn)
-	}
-}
-
-func (a *attachUI) chooseHostedRunOn(item tui.Item) {
-	switch item.Value {
-	case "":
-	case ":new":
-		a.picker = tui.NewPicker("Create sandbox?", []tui.Item{
-			{Label: "Cancel"},
-			{Label: "Upload repository and start sandbox", Value: ":new", Detail: "Includes local changes and untracked files. Charges may apply."},
-		})
-		a.pick = func(it tui.Item) {
-			if it.Value == ":new" {
-				a.loadHostedRunOn(true)
-			}
-		}
-	default:
-		a.attachHostedSandbox(item.Value)
-	}
-}
-
-func (a *attachUI) attachHostedSandbox(id string) {
-	if !a.hostedRunOnIdle() {
-		return
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		a.notice(tui.StyleError, "Cannot find the Axon executable: "+err.Error())
-		return
-	}
-	a.runHostedExternal(exec.CommandContext(a.hostedKeysContext, exe, "attach", "--label", id, "--", "glia", "rpc", "--broker", id), "", id) // #nosec G204 -- re-executes current axon binary to attach to glia broker
 }
 
 // The attached UI already loads image paths and reads the clipboard off-loop.

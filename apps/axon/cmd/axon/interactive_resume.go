@@ -43,47 +43,34 @@ func withResumeToken(env []string, token string) []string {
 	return append(env, resumeTokenEnv+"="+token)
 }
 
-// resumeArgv is the command that resumes axon: the executable exe with the
-// configuration root, which the environment of a later shell may not name,
-// continuing the session id, or starting a new one when id is empty. It is
-// nil when env would misread exe as an assignment.
-func resumeArgv(exe, root, id string) []string {
+func resumeArgv(exe, root, data, id string) []string {
 	if exe == "" || root == "" || strings.Contains(exe, "=") {
 		return nil
 	}
-	argv := []string{"env", "AXON_HOME=" + root, exe}
+	argv := []string{"env", "AXON_HOME=" + root}
+	if data != "" {
+		argv = append(argv, "CALLOSUM_HOME="+data)
+	}
+	argv = append(argv, exe)
 	if id != "" {
 		argv = append(argv, "--resume", id)
 	}
 	return argv
 }
 
-// A host in another process can be addressed before it saves its first
-// message; a session that ends with this process needs its log.
-func (a *attachUI) savedID() string {
-	id := a.state.SessionID
-	if (a.target.direct || a.owned != nil) && id != "" {
-		catalog, ok := a.client.(resumeCatalog)
-		if !ok || !catalog.Saved(a.sessionDir(), id) {
-			return ""
-		}
-	}
-	return id
-}
-
 func (a *attachUI) reportResume(force bool) {
-	if !a.localHost || resumeToken == "" {
+	if resumeToken == "" {
 		return
 	}
 	exe, _ := os.Executable()
 	root, _ := filepath.Abs(config.Root())
-	argv := resumeArgv(exe, root, a.savedID())
-	if a.target.direct && argv != nil {
-		argv = append(argv, "--direct")
+	data := os.Getenv("CALLOSUM_HOME")
+	if data != "" {
+		data, _ = filepath.Abs(data)
 	}
-	a.term.ReportResume(argv, a.sessionDir(), force)
+	a.term.ReportResume(resumeArgv(exe, root, data, a.state.SessionID), a.sessionDir(), force)
 }
 
 func (a *attachUI) quitClearsResume() bool {
-	return a.localHost && a.userQuit && !a.signalQuit && a.restartHosted == nil
+	return a.userQuit && !a.signalQuit && a.restartHosted == nil
 }

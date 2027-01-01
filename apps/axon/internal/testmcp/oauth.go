@@ -18,19 +18,14 @@ type OAuth struct {
 	mu        sync.Mutex
 	challenge map[string]string // code -> PKCE challenge
 	access    map[string]bool
-	refresh   map[string]bool
 	n         int
-	refreshes int
-	tokens    []url.Values
-	authz     []url.Values
-	regs      []map[string]any
 	expiresIn int
 	noPKCE    bool
 }
 
 // NewOAuth creates a test OAuth server configuration with PKCE enabled.
 func NewOAuth() *OAuth {
-	return &OAuth{challenge: map[string]string{}, access: map[string]bool{}, refresh: map[string]bool{}, expiresIn: 3600}
+	return &OAuth{challenge: map[string]string{}, access: map[string]bool{}, expiresIn: 3600}
 }
 
 // WithoutPKCE leaves code_challenge_methods_supported out of the metadata.
@@ -40,52 +35,12 @@ func (o *OAuth) WithoutPKCE() {
 	o.noPKCE = true
 }
 
-// Seed makes access and refresh valid tokens; either may be empty.
-func (o *OAuth) Seed(access, refresh string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if access != "" {
-		o.access[access] = true
-	}
-	if refresh != "" {
-		o.refresh[refresh] = true
-	}
-}
-
 // Valid reports whether an Authorization header carries a valid access token.
 func (o *OAuth) Valid(authorization string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	const prefix = "Bearer "
 	return len(authorization) > len(prefix) && authorization[:len(prefix)] == prefix && o.access[authorization[len(prefix):]]
-}
-
-// Refreshes returns the number of token refreshes recorded by the test server.
-func (o *OAuth) Refreshes() int {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.refreshes
-}
-
-// TokenForms returns the recorded token request forms.
-func (o *OAuth) TokenForms() []url.Values {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return append([]url.Values(nil), o.tokens...)
-}
-
-// AuthorizeQueries returns the recorded authorization request query parameters.
-func (o *OAuth) AuthorizeQueries() []url.Values {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return append([]url.Values(nil), o.authz...)
-}
-
-// Registrations returns the recorded client registration requests.
-func (o *OAuth) Registrations() []map[string]any {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return append([]map[string]any(nil), o.regs...)
 }
 
 func (o *OAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,12 +61,6 @@ func (o *OAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, meta)
 	case "/register":
-		var body map[string]any
-		data, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(data, &body)
-		o.mu.Lock()
-		o.regs = append(o.regs, body)
-		o.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		writeJSON(w, map[string]any{"client_id": "client-1"})
 	case "/authorize":
@@ -132,7 +81,6 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (o *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	o.mu.Lock()
-	o.authz = append(o.authz, q)
 	o.n++
 	code := "code-" + strconv.Itoa(o.n)
 	o.challenge[code] = q.Get("code_challenge")
@@ -153,7 +101,6 @@ func (o *OAuth) token(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	form, _ := url.ParseQuery(string(body))
 	o.mu.Lock()
-	o.tokens = append(o.tokens, form)
 	defer o.mu.Unlock()
 	fail := func(code string) {
 		w.Header().Set("Content-Type", "application/json")
@@ -173,19 +120,12 @@ func (o *OAuth) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(o.challenge, form.Get("code"))
-	case "refresh_token":
-		if !o.refresh[form.Get("refresh_token")] {
-			fail("invalid_grant")
-			return
-		}
-		delete(o.refresh, form.Get("refresh_token"))
-		o.refreshes++
 	default:
 		fail("unsupported_grant_type")
 		return
 	}
 	o.n++
 	access, refresh := "at-"+strconv.Itoa(o.n), "rt-"+strconv.Itoa(o.n)
-	o.access[access], o.refresh[refresh] = true, true
+	o.access[access] = true
 	writeJSON(w, map[string]any{"access_token": access, "refresh_token": refresh, "token_type": "Bearer", "expires_in": o.expiresIn})
 }

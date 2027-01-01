@@ -1,5 +1,3 @@
-// Package attach holds the images a user message carries: reading them from
-// files and the clipboard, checking them, and storing them in a session.
 package attach
 
 import (
@@ -111,36 +109,6 @@ func WithImageMarkers(text string, count int) string {
 		text += marker
 	}
 	return text
-}
-
-// Store writes the images to blobs and returns the blocks that refer to them.
-func Store(blobs core.BlobStore, imgs []core.Image) ([]core.Block, error) {
-	if len(imgs) == 0 {
-		return nil, nil
-	}
-	if blobs == nil {
-		return nil, errors.New("cannot store images: no blob store")
-	}
-	out := make([]core.Block, len(imgs))
-	for n, i := range imgs {
-		name, err := blobs.Put(i.Data, i.Ext)
-		if err != nil {
-			return nil, fmt.Errorf("cannot store %s: %w", i.Name, err)
-		}
-		out[n] = core.Block{Type: core.BlockImage, MIME: i.MIME, Blob: name}
-	}
-	return out, nil
-}
-
-// UserMessage is a user message of text followed by the image blocks; empty
-// text adds no text block.
-func UserMessage(text string, images []core.Block) core.Message {
-	m := core.Message{Role: core.RoleUser}
-	if text != "" || len(images) == 0 {
-		m.Blocks = append(m.Blocks, core.Block{Type: core.BlockText, Text: text})
-	}
-	m.Blocks = append(m.Blocks, images...)
-	return m
 }
 
 func reason(err error) error {

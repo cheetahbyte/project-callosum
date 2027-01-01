@@ -53,6 +53,7 @@ func sampleHistory() memoryHistory {
 			add(terminalapi.HistoryRecord{Boundary: true, Message: textMsg(core.RoleAssistant, strings.Join(long, "\n\n"))})
 			add(terminalapi.HistoryRecord{Boundary: true, Compacted: true})
 			add(terminalapi.HistoryRecord{Boundary: true, Check: &core.CheckResult{Command: "make check", ExitCode: 2}})
+			add(terminalapi.HistoryRecord{Boundary: true, Check: &core.CheckResult{OpenSteps: []string{"step one"}}})
 		}
 	}
 	return h
@@ -107,7 +108,7 @@ func TestHistoryKeepsInlineImageMarkers(t *testing.T) {
 func TestHistoryRendersEveryKindOfRecord(t *testing.T) {
 	h := sampleHistory()
 	all := fullRender(t, h, testView())
-	for _, want := range []string{"question 0", "Running", "echo 0", "out 0", "paragraph 39", "Context compacted.", "make check", unansweredCallText, "question 11", "pondering"} {
+	for _, want := range []string{"question 0", "Running", "echo 0", "out 0", "paragraph 39", "Context compacted.", "make check", "step one", unansweredCallText, "question 11", "pondering"} {
 		if !strings.Contains(tui.PlainText(all), want) && !strings.Contains(all, want) {
 			t.Errorf("history lacks %q", want)
 		}
@@ -326,5 +327,71 @@ func TestHistoryReplaysCallsInBothViews(t *testing.T) {
 	}
 	if len(detail) != 7 || detail[2] != "  └  x" {
 		t.Errorf("detailed view %q, want three calls and the error row", detail)
+	}
+}
+
+func recordsOf(records ...terminalapi.HistoryRecord) memoryHistory {
+	for i := range records {
+		records[i].Pos = int64(i + 1)
+	}
+	return memoryHistory{records: records, end: int64(len(records) + 1)}
+}
+
+func TestHistoryQuietActivitySpansAssistantTurns(t *testing.T) {
+	records := []terminalapi.HistoryRecord{{Boundary: true, Message: textMsg(core.RoleUser, "Check the directory")}}
+	for i, command := range []string{"ls", "pwd"} {
+		b := core.Block{Type: core.BlockText, Text: "Looking now."}
+		if i != 0 {
+			b = core.Block{Type: core.BlockThinking, Text: "Reviewing output"}
+		}
+		records = append(records,
+			terminalapi.HistoryRecord{Boundary: i == 0, Message: &core.Message{Role: core.RoleAssistant, Blocks: []core.Block{
+				b, {Type: core.BlockToolCall, CallID: command, Name: "bash", Args: json.RawMessage(fmt.Sprintf(`{"command":%q}`, command))},
+			}}},
+			terminalapi.HistoryRecord{Message: &core.Message{Role: core.RoleTool, CallID: command, ToolName: "bash"}})
+	}
+	h := recordsOf(append(records, terminalapi.HistoryRecord{Boundary: true, Message: textMsg(core.RoleAssistant, "Done.")})...)
+	hv := testView()
+	hv.maxRows = 50
+	page, err := hv.olderPage(h, tui.HistPos{Off: h.End()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, row := range page.Lines {
+		rows = append(rows, row.Text)
+	}
+	q, d := views(rows)
+	if got := strings.Join(q, "\n"); !strings.Contains(got, "· Looking now.\n\n▸ 2 commands\n\nDone.") {
+		t.Errorf("quiet history %q", q)
+	}
+	if got := strings.Join(d, "\n"); !strings.Contains(got, "▸ Bash(ls) · no output\n\n✻ Reviewing output\n\n▸ Bash(pwd)") {
+		t.Errorf("detailed history %q", d)
+	}
+}
+
+func TestHistoryHiddenEntryKeepsACallWithItsResult(t *testing.T) {
+	res := textMsg(core.RoleTool, "hi")
+	res.CallID, res.ToolName = "c1", "bash"
+	h := recordsOf(
+		terminalapi.HistoryRecord{Boundary: true, Message: textMsg(core.RoleUser, "run it")},
+		terminalapi.HistoryRecord{Boundary: true, Message: &core.Message{Role: core.RoleAssistant, Blocks: []core.Block{
+			{Type: core.BlockToolCall, CallID: "c1", Name: "bash", Args: json.RawMessage(`{"command":"echo hi"}`)},
+		}}},
+		terminalapi.HistoryRecord{},
+		terminalapi.HistoryRecord{Message: res},
+	)
+	hv := testView()
+	all := tui.PlainText(fullRender(t, h, hv))
+	if strings.Contains(all, unansweredCallText) || strings.Count(all, "echo hi") != 1 {
+		t.Fatalf("rendered:\n%s", all)
+	}
+	hv.maxRows, hv.readBytes = 1, 1
+	p, err := hv.olderPage(h, tui.HistPos{Off: h.End()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tui.PlainText(joined(p.Lines)); strings.Contains(got, unansweredCallText) {
+		t.Fatalf("last page:\n%s", got)
 	}
 }

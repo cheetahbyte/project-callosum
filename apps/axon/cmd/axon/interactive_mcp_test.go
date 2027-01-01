@@ -96,17 +96,10 @@ func TestMCPKeysFollowTheOfferedActions(t *testing.T) {
 }
 
 func TestMCPSegmentText(t *testing.T) {
-	for _, c := range []struct {
-		connected, enabled int
-		want               string
-	}{
-		{0, 0, ""},
-		{0, 2, "mcp 0/2"},
-		{1, 2, "mcp 1/2"},
-		{3, 3, "mcp 3/3"},
-	} {
-		if got := mcpSegmentText(c.connected, c.enabled); got != c.want {
-			t.Errorf("mcpSegmentText(%d, %d) = %q, want %q", c.connected, c.enabled, got, c.want)
+	for enabled, want := range map[int]string{0: "", 2: "mcp 2"} {
+		a := attachUI{segments: []string{"mcp"}, state: terminalapi.StateResult{MCPEnabled: enabled}}
+		if got := strings.TrimSpace(plainText([]string{a.statusLine(80)})); got != want {
+			t.Errorf("%d servers: footer %q, want %q", enabled, got, want)
 		}
 	}
 }

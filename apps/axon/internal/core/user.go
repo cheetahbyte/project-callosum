@@ -1,9 +1,6 @@
 package core
 
-import (
-	"context"
-	"errors"
-)
+import "errors"
 
 // Choice is one answer option in a prompt.
 type Choice struct {
@@ -38,9 +35,3 @@ var ErrDismissed = errors.New("dismissed by the user")
 // with it is a draft: what the user picked, typed and noted so far, to pass
 // back as Prev when they return.
 var ErrBack = errors.New("back to the previous question")
-
-// User answers prompts shown to the user.
-type User interface {
-	// Ask blocks until the user answers, dismisses (ErrDismissed), or ctx ends (ctx.Err()).
-	Ask(ctx context.Context, p Prompt) (Reply, error)
-}

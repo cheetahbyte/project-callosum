@@ -14,37 +14,14 @@ type sessionOpener func(context.Context, sessionTarget) openedSession
 
 type openedSession struct {
 	client terminalSession
-	owned  sessionHost // set when this process hosts the session
 	hello  terminalapi.HelloResult
 	err    error
 }
 
-func (r openedSession) discard(target sessionTarget) {
+func (r openedSession) discard() {
 	if r.client != nil {
 		_ = r.client.Close()
 	}
-	if r.owned != nil && r.owned != target.owned {
-		_ = r.owned.Stop()
-	}
-}
-
-// sessionHost is a session runtime that this process hosts. It outlives the
-// terminal's connection: leaving the session and ending its runtime are
-// separate decisions. Implementations are comparable, and equal for the same
-// runtime.
-type sessionHost interface {
-	// Reconnect opens another connection to the runtime.
-	Reconnect(ctx context.Context) openedSession
-	// Work returns the work that Stop would stop.
-	Work() terminalapi.Work
-	// Peers counts the attached clients other than self.
-	Peers(self string) int
-	// Release ends the runtime once it has no client and no work.
-	Release()
-	// Stop ends the runtime and returns after it has ended.
-	Stop() error
-	// Done closes after the runtime ended.
-	Done() <-chan struct{}
 }
 
 // terminalSession is a connected, initialized session: what every backend

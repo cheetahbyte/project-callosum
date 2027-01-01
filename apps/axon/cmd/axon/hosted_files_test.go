@@ -13,7 +13,7 @@ func hostedFileDraft(t *testing.T, text string) *attachUI {
 	t.Helper()
 	t.Setenv("PATH", t.TempDir()) // Exercise the real filesystem fallback without requiring fd or fsearch.
 	t.Setenv("AXON_HOME", t.TempDir())
-	a := &attachUI{localHost: true, editor: tui.NewEditor(nil)}
+	a := &attachUI{editor: tui.NewEditor(nil)}
 	a.state.Cwd = t.TempDir()
 	a.editor.SetText(text)
 	t.Cleanup(a.resetHostedFiles)
@@ -130,77 +130,12 @@ func TestHostedFileCompletionDropsOutdatedResults(t *testing.T) {
 	}
 }
 
-func TestHostedFileCompletionLeavesRemoteDraftsAlone(t *testing.T) {
-	a := hostedFileDraft(t, "@readme")
-	a.localHost = false
-	writeHostedFile(t, a.state.Cwd, "readme.txt")
-	a.updateCommands(tui.Key{})
-	if a.menu != nil || a.commandKey(tui.Key{Name: "esc"}) {
-		t.Fatal("remote draft got local file completion")
-	}
-}
-
-func TestHostedFileCompletionOffersEnabledAgents(t *testing.T) {
-	a := hostedFileDraft(t, "@rev")
-	writeHostedFile(t, a.state.Cwd, "review.txt")
-	agents := filepath.Join(os.Getenv("AXON_HOME"), "agents")
-	writeHostedFile(t, agents, "reviewer.md")
-	if err := os.WriteFile(filepath.Join(agents, "revoked.md"), []byte("---\nenabled: false\n---\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a.updateCommands(tui.Key{})
-	a.hostedFilesDone(receiveHostedFiles(t, a))
-	if a.menu == nil {
-		t.Fatal("no menu for the @ token")
-	}
-	var labels []string
-	for i := 0; i < 3; i++ {
-		it, _ := a.menu.Selected()
-		labels = append(labels, it.Label)
-		a.menu.Move(1)
-	}
-	// Move stops at the last entry, so a third label repeats the second.
-	if labels[0] != "reviewer (agent)" || labels[1] != "review.txt" || labels[2] != "review.txt" {
-		t.Fatalf("menu %q, want the enabled agent, then the file", labels)
-	}
-	a.menu.Move(-2)
-	if !a.commandKey(tui.Key{Name: "tab"}) || a.editor.Text() != "@agent-reviewer " {
-		t.Fatalf("agent completed to %q", a.editor.Text())
-	}
-
-	a = hostedFileDraft(t, "@rev")
-	off := false
-	a.localSettings.Subagents = &off
-	writeHostedFile(t, filepath.Join(os.Getenv("AXON_HOME"), "agents"), "reviewer.md")
-	a.updateCommands(tui.Key{})
-	a.hostedFilesDone(receiveHostedFiles(t, a))
-	if a.menu != nil {
-		if it, _ := a.menu.Selected(); it.Label == "reviewer (agent)" {
-			t.Fatal("agents offered with subagents off")
-		}
-	}
-}
-
-func TestCDArgumentCompletesDirectoriesOnlyWhenEnabled(t *testing.T) {
-	a := hostedFileDraft(t, "/cd proj")
+func TestCDArgumentStartsNoFileSearch(t *testing.T) {
+	a := hostedFileDraft(t, "/cd @proj")
+	a.client = &directorySession{}
+	writeHostedFile(t, a.state.Cwd, "project.txt")
 	a.updateCommands(tui.Key{})
 	if a.menu != nil || a.hostedFiles.source != nil {
-		t.Fatal("/cd completion without the changeDirectory setting")
-	}
-	a.localSettings.ChangeDirectory = true
-	a.updateCommands(tui.Key{})
-	if !a.hostedFiles.cd {
-		t.Fatal("the /cd argument did not start a directory search")
-	}
-	a.hostedFilesDone(receiveHostedFiles(t, a))
-	if it, ok := a.menu.Selected(); !ok || it.Label != noDirSearch || !it.Note {
-		t.Fatalf("without fsearch the menu shows %+v, want the note", it)
-	}
-	if !a.commandKey(tui.Key{Name: "enter"}) || a.editor.Text() != "/cd proj" || a.menu != nil {
-		t.Fatalf("the note changed the draft to %q or stayed open", a.editor.Text())
-	}
-	a.updateCommands(tui.Key{})
-	if a.menu != nil {
-		t.Fatal("the dismissed note returned for the unchanged draft")
+		t.Fatal("the argument of /cd was completed as a file")
 	}
 }

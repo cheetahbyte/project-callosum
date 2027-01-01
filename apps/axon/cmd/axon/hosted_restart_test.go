@@ -1,18 +1,18 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/cheetahbyte/axon/internal/terminalapi"
-	"github.com/cheetahbyte/axon/internal/tui"
 )
 
 func TestHostedRestartUsesExactSessionIDEvenBeforeFirstSave(t *testing.T) {
 	t.Setenv("AXON_HOME", t.TempDir())
-	a := attachUI{localHost: true, state: terminalapi.StateResult{SessionID: "fresh-session"}}
+	a := attachUI{state: terminalapi.StateResult{SessionID: "fresh-session"}}
 	if !a.runCommand("restart", "") || !a.quitting || a.restartHosted == nil {
 		t.Fatal("/restart did not request client replacement")
 	}
@@ -25,21 +25,21 @@ func TestHostedRestartUsesExactSessionIDEvenBeforeFirstSave(t *testing.T) {
 	}
 }
 
-func TestHostedRestartKeepsRunningTerminalAttached(t *testing.T) {
-	t.Setenv("AXON_HOME", t.TempDir())
-	a := attachUI{localHost: true, screen: tui.NewScreen(nil), width: 80, running: true}
-	if !a.runCommand("restart", "") {
-		t.Fatal("/restart was not handled locally")
-	}
-	if a.quitting || a.restartHosted != nil {
-		t.Fatal("/restart would leave the terminal during an active run")
-	}
-}
-
 func TestHostedRestartRejectsUnavailableBinaryBeforeDetaching(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("AXON_HOME", root)
-	if plan, err := prepareHostedRestart(filepath.Join(root, "missing-axon"), "session-id", false); plan != nil || err == nil {
+	if plan, err := prepareHostedRestart(filepath.Join(root, "missing-axon"), "session-id"); plan != nil || err == nil {
 		t.Fatalf("missing executable: plan = %v, error = %v", plan, err)
+	}
+}
+
+func TestRestartKeepsTheSelectedModelAndEffort(t *testing.T) {
+	a := attachUI{state: terminalapi.StateResult{SessionID: "conv", Model: "demo/team/m", Thinking: "high"}}
+	if !a.runCommand("restart", "") || a.restartHosted == nil {
+		t.Fatal("/restart did not request client replacement")
+	}
+	got, err := parseLaunch(a.restartHosted.argv[1:], io.Discard)
+	if want := (launch{resume: "conv", model: "demo/team/m", effort: "high"}); err != nil || got != want {
+		t.Fatalf("restart launches %+v, %v; want %+v", got, err, want)
 	}
 }

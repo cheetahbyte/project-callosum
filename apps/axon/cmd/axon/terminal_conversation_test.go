@@ -188,6 +188,11 @@ func startConversation(t *testing.T, s *memorySession, state terminalapi.StateRe
 // s.notes.
 func converse(t *testing.T, s *memorySession, client terminalSession, target sessionTarget, state terminalapi.StateResult) *conversation {
 	t.Helper()
+	return converseOn(t, &tui.Terminal{}, s, client, target, state)
+}
+
+func converseOn(t *testing.T, term *tui.Terminal, s *memorySession, client terminalSession, target sessionTarget, state terminalapi.StateResult) *conversation {
+	t.Helper()
 	// Keep the terminal from changing the scheduler of the test process.
 	t.Setenv("GOMAXPROCS", "4")
 	off := false
@@ -197,7 +202,7 @@ func converse(t *testing.T, s *memorySession, client terminalSession, target ses
 	open := func(context.Context, sessionTarget) openedSession {
 		return openedSession{client: client, hello: terminalapi.HelloResult{State: state}}
 	}
-	ui, err := openTerminalSession(&tui.Terminal{}, c.keys, sigs, target, st, open)
+	ui, err := openTerminalSession(term, c.keys, sigs, target, st, open)
 	if err != nil {
 		t.Fatal(err)
 	}

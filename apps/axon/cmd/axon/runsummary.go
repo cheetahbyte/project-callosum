@@ -2,13 +2,10 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/rivo/uniseg"
-	"golang.org/x/term"
 
 	"github.com/cheetahbyte/axon/internal/core"
 )
@@ -288,17 +285,5 @@ func (t *runTrack) stats(now time.Time, total core.Usage, outcome RunOutcome) ru
 		Elapsed: now.Sub(t.start), Usage: usageDelta(t.base, total), Changes: changes,
 		Tools: t.tools, Reads: t.reads, Subagents: t.subagents, Scripts: t.scripts, Requests: t.requests, Outcome: outcome,
 		Check: t.check,
-	}
-}
-
-// printRunSummary writes the plain summary line to w, which is standard
-// error; it is cut to the terminal's width when there is one.
-func printRunSummary(w io.Writer, st runStats) {
-	width := 1 << 20
-	if cols, _, err := term.GetSize(int(os.Stderr.Fd())); err == nil && cols > 0 {
-		width = cols - 1
-	}
-	if marker, text := runSummary(st, width); marker != "" {
-		_, _ = fmt.Fprintln(w, marker, text)
 	}
 }

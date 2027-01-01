@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // Exposure specifies whether an MCP tool is available to codemode scripts.
@@ -21,63 +20,6 @@ const (
 type ExposureRule struct {
 	Pattern  string
 	Exposure Exposure
-}
-
-// ExposureOf is the one exposure of a tool: an exact name, then the first
-// matching pattern in file order, then the server's value.
-func (c ServerConfig) ExposureOf(tool string) Exposure {
-	for _, r := range c.ToolExposure {
-		if !strings.Contains(r.Pattern, "*") && r.Pattern == tool {
-			return r.Exposure
-		}
-	}
-	for _, r := range c.ToolExposure {
-		if strings.Contains(r.Pattern, "*") && matchPattern(r.Pattern, tool) {
-			return r.Exposure
-		}
-	}
-	if c.Exposure == "" {
-		return Codemode
-	}
-	return c.Exposure
-}
-
-// MayHave reports from configuration alone whether some tool of the server
-// can have exposure e.
-func (c ServerConfig) MayHave(e Exposure) bool {
-	server := c.Exposure
-	if server == "" {
-		server = Codemode
-	}
-	if server == e {
-		return true
-	}
-	for _, r := range c.ToolExposure {
-		if r.Exposure == e {
-			return true
-		}
-	}
-	return false
-}
-
-func matchPattern(pattern, s string) bool {
-	parts := strings.Split(pattern, "*")
-	if len(parts) == 1 {
-		return pattern == s
-	}
-	if !strings.HasPrefix(s, parts[0]) {
-		return false
-	}
-	s = s[len(parts[0]):]
-	last := parts[len(parts)-1]
-	for _, p := range parts[1 : len(parts)-1] {
-		i := strings.Index(s, p)
-		if i < 0 {
-			return false
-		}
-		s = s[i+len(p):]
-	}
-	return strings.HasSuffix(s, last)
 }
 
 // parseExposure reads one exposure value. The values with which Pi and other

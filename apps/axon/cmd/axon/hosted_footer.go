@@ -8,8 +8,6 @@ type footerReader interface {
 
 type footerCounts struct{ contextTokens, mcpServers int }
 
-func (a *attachUI) localCheckout() bool { return a.localHost || a.target.callosum }
-
 func (a *attachUI) refreshFooter() {
 	reader, ok := a.client.(footerReader)
 	if !ok {

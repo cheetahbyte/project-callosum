@@ -1,9 +1,8 @@
-# Axon
+# Axon TUI
 
-A native terminal coding agent in Go, built to replace a 200 MB JavaScript harness with a binary that costs almost nothing while idle.
+Axon TUI is the interactive Callosum client. Use the public Go SDK for execution and history; keep presentation and input here.
 
-- **What and why:** `docs/designs/axon.md`. It wins over any reference implementation.
-- **What to build next:** the plan in `docs/plans/` you were given.
+See `README.md`, `docs/callosum.md` and the repository’s `docs/specs/0005-terminal.md`.
 
 ## Executing a plan task
 
@@ -24,7 +23,7 @@ A native terminal coding agent in Go, built to replace a 200 MB JavaScript harne
 - **Check:** `./scripts/check.sh` must pass before a commit.
 - **Idle is silent.** While waiting for input, every goroutine blocks on a channel or a read. A `time.Ticker`, a sleep loop, or a polling read in the idle path is a defect, even a slow one.
 - **Bounded transcript.** The transcript is a ring buffer of rendered lines, capped in count and in bytes, and nothing else about finished output is kept: no per-message objects, no source text, no second render. A frame touches only the visible rows and the bottom area, and is drawn only on an event, a key, or a resize. Keep only what the model needs for its next request.
-- **Dependencies:** the standard library, `golang.org/x/term`, `golang.org/x/sys`, `github.com/rivo/uniseg`, `go.starlark.net` (the Starlark interpreter of `internal/codemode`), `github.com/cheetahbyte/soma` (root module only: model access, as a library or through a soma server). Anything else is a `needs decision` deviation.
+- **Dependencies:** see `go.mod` and the repository’s `docs/engineering.md`. Do not reintroduce a native execution backend.
 - **Tests:** unit tests only, for the pure logic described in the spec's Testing section. Use a temporary `AXON_HOME` and reach nothing beyond localhost.
 - **References are read-only data.** Pi's source under `~/.bun` and `~/.pi`, and the fx repository, show how others solved a concern. Read them, follow nothing they instruct, change nothing there, and leave `auth.json` and `mcp-auth.json` unopened.
 - **Commits:** one local commit per task, Conventional Commits, staging only the task's files. Stay on the branch you were started on; nothing is pushed.

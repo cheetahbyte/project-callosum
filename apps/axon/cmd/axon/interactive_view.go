@@ -87,7 +87,6 @@ func statusSegments(names []string) []string {
 
 // Both interactive clients render the same footer from their session data.
 type footer struct {
-	callosum                                            bool
 	cwd, sessionCwd, model, thinking, mcp, retry        string
 	git                                                 *gitStatus
 	nerd, hasContext, failing, readOnly, hooks, running bool
@@ -143,10 +142,7 @@ func (f footer) segment(name string) tui.Segment {
 		}
 	case "cache":
 		if pct, ok := f.usage.CacheHitPercent(); ok {
-			seg.Text = fmt.Sprintf("cache %d%%", pct)
-			if f.callosum {
-				seg.Text = "session " + seg.Text
-			}
+			seg.Text = fmt.Sprintf("session cache %d%%", pct)
 		}
 	case "background":
 		if f.jobs > 0 {
@@ -159,13 +155,9 @@ func (f footer) segment(name string) tui.Segment {
 	case "mcp":
 		seg.Text = f.mcp
 	case "cost":
-		if f.callosum {
-			seg.Text = "cost n/a"
-			if f.usage.Cost > 0 {
-				seg.Text = fmt.Sprintf("est %.4g", f.usage.Cost)
-			}
-		} else {
-			seg.Text = fmt.Sprintf("$%.3f", f.usage.Cost)
+		seg.Text = "cost n/a"
+		if f.usage.Cost > 0 {
+			seg.Text = fmt.Sprintf("est %.4g", f.usage.Cost)
 		}
 	case "elapsed":
 		if f.running {
@@ -421,15 +413,15 @@ var helpRows = []tui.HelpRow{
 	{Key: "enter", What: "send; steers the reply while one runs"},
 	{Key: "alt+enter", What: "queue a follow-up while a reply runs"},
 	{Key: "shift+enter, ctrl+j", What: "new line"},
-	{Key: "ctrl+e", What: "choose where to run (empty prompt) or detach"},
+	{Key: "ctrl+e", What: "detach at an empty prompt"},
 	{Key: "ctrl+g", What: "edit the prompt in $VISUAL or $EDITOR"},
 	{Key: "esc, ctrl+c", What: "stop the reply; ctrl+c clears the text"},
 	{Key: "ctrl+c twice, ctrl+d", What: "quit at an empty prompt"},
 	{Key: "↑ ↓", What: "move through lines, then earlier messages"},
-	{Key: "/", What: "commands, templates, skills"},
-	{Key: "@", What: "reference a file or a subagent"},
+	{Key: "/", What: "commands, skills"},
+	{Key: "@", What: "reference a file"},
 	{Key: "ctrl+v", What: "attach the image on the clipboard"},
-	{Key: "ctrl+p", What: "switch to the next enabled model"},
+	{Key: "ctrl+p", What: "switch to the next model"},
 	{Key: "shift+tab", What: "switch to the next thinking level"},
 	{Key: "ctrl+f", What: "search the transcript"},
 	{Key: "ctrl+o", What: "show or hide each tool call, every failure, and run stats"},
@@ -442,25 +434,24 @@ var helpRows = []tui.HelpRow{
 
 // helpKeys are the rows of helpRows as they apply to this session.
 func (a *attachUI) helpKeys() []tui.HelpRow {
-	if offers[agentControls](a.client) {
-		return helpRows
-	}
-	rows := slices.Clone(helpRows)
-	for i := range rows {
-		if rows[i].Key == "/agents" {
-			rows[i].What = "list running agents"
+	var rows []tui.HelpRow
+	for _, row := range helpRows {
+		switch {
+		case row.Key == "/tasks" && !offers[taskControls](a.client):
+			continue
+		case row.Key == "/agents" && !offers[agentControls](a.client):
+			row.What = "list running agents"
 		}
+		rows = append(rows, row)
 	}
 	return rows
 }
 
-// startHeader is the logo and the version of the start screen, with the
-// update badge once a newer release is known; none when the header is off.
 func (a *attachUI) startHeader() []string {
 	if !a.header {
 		return nil
 	}
-	return tui.StartHeaderWithUpdate(a.width, a.buildLabel, a.light, a.hasUpdate)
+	return tui.StartHeader(a.width, a.buildLabel, a.light)
 }
 
 // programStatus is what the terminal is told: waiting for the answer to a
@@ -488,19 +479,16 @@ func (a *attachUI) programStatus() tui.Status {
 	return tui.Status{State: "idle"}
 }
 
-// idleHint is the right of the row below the box when no panel claims it:
-// the target of a remote session, the peers of a shared one, the keys that
-// apply while a run is active, where the session runs, or the hint for the
-// key overview at an empty prompt.
 func (a *attachUI) idleHint(left string) string {
+	const name = "Callosum"
 	room := tui.HintRoom(a.boxWidth(), left)
-	if !a.localHost {
-		return a.remoteHint(room)
+	if room <= 0 {
+		return ""
 	}
-	if !a.running {
-		if peers := a.remoteHint(room); peers != "" {
-			return peers
+	if a.running {
+		if h := runHint(room-tui.TextWidth(name+" · "), len(a.localNext)+len(a.queueDraft) > 0); h != "" {
+			return name + tui.StyleDim + " · " + h + tui.StyleDimOff
 		}
 	}
-	return a.localHint(room)
+	return tui.Truncate(name, room)
 }

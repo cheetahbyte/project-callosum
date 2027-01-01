@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -32,30 +33,51 @@ func TestHostedAgentsStripKeepsWorkersBelowTheirLead(t *testing.T) {
 	}
 }
 
+type agentReads struct {
+	coreSession
+	reads  chan string
+	agents chan []terminalapi.HostedAgent
+	states chan terminalapi.StateResult
+}
+
+func (s agentReads) Agents(context.Context) ([]terminalapi.HostedAgent, error) {
+	s.reads <- "agents"
+	return <-s.agents, nil
+}
+
+func (s agentReads) State(context.Context) (terminalapi.StateResult, error) {
+	s.reads <- "state"
+	return <-s.states, nil
+}
+
 func TestAgentLaunchUpdatesOverviewWithoutRuntimePush(t *testing.T) {
-	a, h := btwUI(t)
+	a := hostedShortcutUI()
+	t.Cleanup(a.stopTick)
+	s := agentReads{reads: make(chan string, 4), agents: make(chan []terminalapi.HostedAgent), states: make(chan terminalapi.StateResult)}
+	a.client = s
 	a.running = true
 	a.screen = tui.NewScreen(a.term)
 	a.screen.EndStart()
 	a.segments = []string{"subagents"}
-	a.event(core.Event{Kind: core.EvToolEnd, Call: &core.Block{Name: "Agent", CallID: "launch"}})
-	reply := func(method string, result any) {
+	expect := func(want string) {
 		t.Helper()
-		var req struct {
-			ID     int
-			Method string
+		if got := callosumReceive(t, s.reads, "read of "+want); got != want {
+			t.Fatalf("read %s, want %s", got, want)
 		}
-		if err := h.dec.Decode(&req); err != nil || req.Method != method {
-			t.Fatalf("want %s, got %+v (%v)", method, req, err)
-		}
-		h.send(map[string]any{"id": req.ID, "result": result})
 	}
-	reply("agents", map[string]any{"agents": []terminalapi.HostedAgent{{ID: "worker", Name: "Fig", State: agentinfo.StateWorking}}})
+	fig := terminalapi.HostedAgent{ID: "worker", Name: "Fig", State: agentinfo.StateWorking}
+	nori := terminalapi.HostedAgent{ID: "second", Name: "Nori", State: agentinfo.StateWorking}
+	a.event(core.Event{Kind: core.EvToolEnd, Call: &core.Block{Name: "Agent", CallID: "launch"}})
+	expect("agents")
+	s.agents <- []terminalapi.HostedAgent{fig}
 	a.event(core.Event{Kind: core.EvToolEnd, Call: &core.Block{Name: "Agent", CallID: "second"}})
-	reply("state", map[string]any{})
+	expect("state")
+	s.states <- terminalapi.StateResult{}
 	nextRPCResult(t, a).fn()
-	reply("agents", map[string]any{"agents": []terminalapi.HostedAgent{{ID: "worker", Name: "Fig", State: agentinfo.StateWorking}, {ID: "second", Name: "Nori", State: agentinfo.StateWorking}}})
-	reply("state", map[string]any{})
+	expect("agents")
+	s.agents <- []terminalapi.HostedAgent{fig, nori}
+	expect("state")
+	s.states <- terminalapi.StateResult{}
 	nextRPCResult(t, a).fn()
 	if got := a.statusLine(120); !strings.Contains(got, "2 subagents") {
 		t.Fatalf("missing running worker in %q", got)

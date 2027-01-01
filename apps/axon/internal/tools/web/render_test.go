@@ -7,12 +7,11 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/cheetahbyte/axon/internal/core"
 )
 
 const kitesurfTestToken = "test-kitesurf-secret"
@@ -47,22 +46,27 @@ func kitesurfHTML(html, final string) string {
 	return string(body)
 }
 
-func kitesurfRun(ctx context.Context, t *testing.T, args string) (string, bool) {
+func kitesurfFetch(ctx context.Context, t *testing.T, offset int, rendered bool, urls ...string) (string, bool) {
 	t.Helper()
-	r := (fetchTool{}).Run(ctx, core.ToolEnv{}, json.RawMessage(args))
-	if len(r.Blocks) != 1 || r.Blocks[0].Type != core.BlockText {
-		t.Fatalf("expected one text block, got %+v", r)
+	results, err := Fetch(ctx, urls, offset, rendered, func(next int) string {
+		return fmt.Sprintf("Use offset %d to continue.", next)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return r.Blocks[0].Text, r.IsError
+	sections := make([]string, len(results))
+	failed := false
+	for i, r := range results {
+		sections[i] = r.Text
+		if r.Err != nil {
+			sections[i] = "Could not fetch " + urls[i] + ": " + r.Err.Error()
+			failed = true
+		}
+	}
+	return strings.Join(sections, "\n\n---\n\n"), failed
 }
 
 func TestKitesurfRequestAndMarkdown(t *testing.T) { //nolint:gocognit // test exercises many cases sequentially; splitting would hide shared setup and assertions
-	var schema struct {
-		Properties map[string]struct{ Type string } `json:"properties"`
-	}
-	if err := json.Unmarshal((fetchTool{}).Spec().Schema, &schema); err != nil || schema.Properties["render"].Type != "boolean" {
-		t.Fatalf("render must be declared as a boolean tool argument: %+v, %v", schema, err)
-	}
 	const address = "http://localhost/original/start?mode=js"
 	for _, tc := range []struct{ name, titleHTML, final, title, source, link string }{
 		{"final URL", "<title>Rendered &amp; Ready</title>", "https://localhost/moved/final", "Rendered & Ready", "https://localhost/moved/final", "https://localhost/moved/next"},
@@ -103,7 +107,7 @@ func TestKitesurfRequestAndMarkdown(t *testing.T) { //nolint:gocognit // test ex
 				}
 				return kitesurfReply(r, 200, kitesurfHTML(tc.titleHTML+`<p><strong>Loaded</strong> <a href="next">Next</a></p>`, tc.final)), nil
 			})
-			text, failed := kitesurfRun(context.Background(), t, `{"url":"`+address+`","render":true}`)
+			text, failed := kitesurfFetch(context.Background(), t, 1, true, address)
 			want := "# " + tc.title + "\n\nSource: " + tc.source + "\n\n**Loaded** [Next](" + tc.link + ")"
 			if failed || text != want || calls != 1 {
 				t.Fatalf("got %q (error=%v, calls=%d), want %q", text, failed, calls, want)
@@ -128,25 +132,26 @@ func TestKitesurfRequiresExplicitConfiguration(t *testing.T) {
 			})
 			t.Setenv("AXON_KITESURF_ACCOUNT_ID", tc.account)
 			t.Setenv("AXON_KITESURF_API_TOKEN", tc.token)
-			text, failed := kitesurfRun(context.Background(), t, `{"url":"http://localhost/page","render":true}`)
+			text, failed := kitesurfFetch(context.Background(), t, 1, true, "http://localhost/page")
 			if !failed || calls != 0 || !strings.Contains(text, "AXON_KITESURF_ACCOUNT_ID") || !strings.Contains(text, "AXON_KITESURF_API_TOKEN") || strings.Contains(text, kitesurfTestToken) {
-				t.Fatalf("configuration error = %q, IsError=%v, requests=%d", text, failed, calls)
+				t.Fatalf("configuration error = %q, failed=%v, requests=%d", text, failed, calls)
 			}
 		})
 	}
 }
 
 func TestKitesurfDirectModesNeverRender(t *testing.T) {
-	for _, option := range []string{"", `,"render":false`} {
+	for _, configured := range []bool{true, false} {
 		for _, tc := range []struct {
 			name, body, want string
 			status           int
+			failed           bool
 		}{
-			{"readable", "<title>Direct</title><p>Direct text</p>", "# Direct\n\nSource: http://localhost/page\n\nDirect text", 200},
-			{"blocked", "denied", "status 403", 403},
-			{"JavaScript only", "<script>loadContent()</script>", "no readable text", 200},
+			{"readable", "<title>Direct</title><p>Direct text</p>", "# Direct\n\nSource: http://localhost/page\n\nDirect text", 200, false},
+			{"blocked", "denied", "status 403", 403, true},
+			{"JavaScript only", "<script>loadContent()</script>", "no readable text", 200, true},
 		} {
-			t.Run(tc.name+option, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/configured=%v", tc.name, configured), func(t *testing.T) {
 				calls := 0
 				kitesurfSetup(t, func(r *http.Request) (*http.Response, error) {
 					calls++
@@ -157,13 +162,13 @@ func TestKitesurfDirectModesNeverRender(t *testing.T) {
 					resp.Header.Set("Content-Type", "text/html")
 					return resp, nil
 				})
-				if option != "" {
+				if !configured {
 					t.Setenv("AXON_KITESURF_ACCOUNT_ID", "")
 					t.Setenv("AXON_KITESURF_API_TOKEN", "")
 				}
-				text, failed := kitesurfRun(context.Background(), t, `{"url":"http://localhost/page"`+option+`}`)
-				if failed || calls != 1 || !strings.Contains(text, tc.want) {
-					t.Fatalf("direct result = %q, IsError=%v, requests=%d", text, failed, calls)
+				text, failed := kitesurfFetch(context.Background(), t, 1, false, "http://localhost/page")
+				if failed != tc.failed || calls != 1 || !strings.Contains(text, tc.want) {
+					t.Fatalf("direct result = %q, failed=%v, requests=%d", text, failed, calls)
 				}
 			})
 		}
@@ -261,15 +266,15 @@ func TestKitesurfFailuresAreToolErrorsAndNotCached(t *testing.T) { //nolint:goco
 				return kitesurfReply(r, tc.status, tc.body), nil
 			})
 			for attempt := 1; attempt <= 2; attempt++ {
-				text, failed := kitesurfRun(context.Background(), t, `{"url":"http://localhost/page","render":true}`)
+				text, failed := kitesurfFetch(context.Background(), t, 1, true, "http://localhost/page")
 				if !failed || !strings.Contains(text, tc.want) || strings.Contains(text, kitesurfTestToken) || calls != attempt {
-					t.Fatalf("attempt %d: %q, IsError=%v, requests=%d", attempt, text, failed, calls)
+					t.Fatalf("attempt %d: %q, failed=%v, requests=%d", attempt, text, failed, calls)
 				}
 			}
 			for range 2 {
-				text, failed := kitesurfRun(context.Background(), t, `{"url":"http://localhost/page","render":true}`)
+				text, failed := kitesurfFetch(context.Background(), t, 1, true, "http://localhost/page")
 				if failed || !strings.Contains(text, "Recovered") || calls != 3 {
-					t.Fatalf("recovery: %q, IsError=%v, requests=%d", text, failed, calls)
+					t.Fatalf("recovery: %q, failed=%v, requests=%d", text, failed, calls)
 				}
 			}
 		})
@@ -288,9 +293,9 @@ func TestKitesurfCancellationReachesRequest(t *testing.T) {
 		}
 		return nil, context.Canceled
 	})
-	text, failed := kitesurfRun(ctx, t, `{"url":"http://localhost/page","render":true}`)
+	text, failed := kitesurfFetch(ctx, t, 1, true, "http://localhost/page")
 	if !failed || calls != 1 || !strings.Contains(text, "cancelled") {
-		t.Fatalf("cancelled render: %q, IsError=%v, requests=%d", text, failed, calls)
+		t.Fatalf("cancelled render: %q, failed=%v, requests=%d", text, failed, calls)
 	}
 }
 
@@ -306,9 +311,9 @@ func TestKitesurfResponseBodyLimit(t *testing.T) {
 				}
 				return resp, nil
 			})
-			text, failed := kitesurfRun(context.Background(), t, `{"url":"http://localhost/page","render":true}`)
+			text, failed := kitesurfFetch(context.Background(), t, 1, true, "http://localhost/page")
 			if !failed || calls != 1 || !strings.Contains(text, "exceeds") {
-				t.Fatalf("oversized render: %.300s, IsError=%v, requests=%d", text, failed, calls)
+				t.Fatalf("oversized render: %.300s, failed=%v, requests=%d", text, failed, calls)
 			}
 		})
 	}
@@ -344,18 +349,22 @@ func TestKitesurfBatchOrderingPartialErrorAndContinuation(t *testing.T) {
 			return nil, fmt.Errorf("unexpected requested URL %q", payload.URL)
 		}
 	})
-	text, failed := kitesurfRun(context.Background(), t, `{"urls":["http://localhost/long","http://localhost/bad","http://localhost/last"],"render":true}`)
+	text, failed := kitesurfFetch(context.Background(), t, 1, true, "http://localhost/long", "http://localhost/bad", "http://localhost/last")
 	sections := strings.Split(text, "\n\n---\n\n")
 	if !failed || len(sections) != 3 || !strings.Contains(sections[0], "Source: http://localhost/redirected/long") || !strings.Contains(sections[1], "Could not fetch http://localhost/bad:") || !strings.Contains(sections[1], "batch failure") || !strings.Contains(sections[2], "Last page") {
-		t.Fatalf("batch order/partial error: %.300s, IsError=%v", text, failed)
+		t.Fatalf("batch order/partial error: %.300s, failed=%v", text, failed)
 	}
 	match := regexp.MustCompile(`offset ([0-9]+) to continue`).FindStringSubmatch(sections[0])
-	if len(match) != 2 || !strings.Contains(sections[0], "render: true") || !strings.Contains(sections[0], "original url") || !strings.Contains(sections[0], "line-0001") || strings.Contains(sections[0], "line-1100") || strings.Count(sections[0], "line-") > 2000/3 {
-		t.Fatal("batch truncation must retain render:true and an offset for the original URL")
+	if len(match) != 2 || !strings.Contains(sections[0], "line-0001") || strings.Contains(sections[0], "line-1100") || strings.Count(sections[0], "line-") > 2000/3 {
+		t.Fatal("batch truncation must give an offset to continue from")
 	}
-	text, failed = kitesurfRun(context.Background(), t, fmt.Sprintf(`{"url":"http://localhost/long","render":true,"offset":%s}`, match[1]))
+	offset, err := strconv.Atoi(match[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, failed = kitesurfFetch(context.Background(), t, offset, true, "http://localhost/long")
 	if failed || !strings.Contains(text, "line-1100") || strings.Contains(text, "line-0001") || strings.Contains(text, "Showing lines") || !strings.Contains(text, "Source: http://localhost/redirected/long") {
-		t.Fatalf("offset continuation: %.300s, IsError=%v", text, failed)
+		t.Fatalf("offset continuation: %.300s, failed=%v", text, failed)
 	}
 	mu.Lock()
 	defer mu.Unlock()

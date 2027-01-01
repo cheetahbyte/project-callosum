@@ -10,58 +10,11 @@ import (
 	"sync"
 )
 
-// Sources identifies the directories and settings used to assemble prompts.
-type Sources struct {
-	Root            string
-	Cwd             string
-	ExtraSkillDirs  []string
-	ExtraPromptDirs []string
-	ToolGuidance    string // usage text of a tool provider, added to the tools section
-}
-
 // Skill describes a discovered skill and its prompt metadata.
 type Skill struct {
-	Name              string
-	Description       string
-	PromptDescription string
-	Path              string
-	Hidden            bool
-}
-
-func skillDirs(s Sources) []string {
-	var dirs []string
-	if s.Root != "" {
-		dirs = append(dirs, filepath.Join(s.Root, "skills"))
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, ".agents", "skills"))
-	}
-	for _, d := range ancestors(s.Cwd) {
-		dirs = append(dirs, filepath.Join(d, ".agents", "skills"))
-	}
-	return append(dirs, s.ExtraSkillDirs...)
-}
-
-// ancestors returns dir and its parents, nearest first.
-func ancestors(dir string) []string {
-	if dir == "" {
-		return nil
-	}
-	dir = filepath.Clean(dir)
-	var out []string
-	for {
-		out = append(out, dir)
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return out
-		}
-		dir = parent
-	}
-}
-
-// LoadSkills indexes skills from the configured sources in precedence order.
-func LoadSkills(s Sources) []Skill {
-	return LoadSkillDirs(skillDirs(s)...)
+	Name        string
+	Description string
+	Path        string
 }
 
 // LoadSkillDirs indexes only the supplied directories, in precedence order.
@@ -89,11 +42,9 @@ func LoadSkillDirs(dirs ...string) []Skill {
 			}
 			seen[name] = true
 			skills = append(skills, Skill{
-				Name:              name,
-				Description:       desc,
-				PromptDescription: strings.TrimSpace(fm["prompt-description"]),
-				Path:              path,
-				Hidden:            strings.EqualFold(fm["disable-model-invocation"], "true"),
+				Name:        name,
+				Description: desc,
+				Path:        path,
 			})
 		}
 	}

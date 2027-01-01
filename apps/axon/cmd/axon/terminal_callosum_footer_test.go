@@ -31,7 +31,7 @@ func (c *conversation) awaitFooter(want string, segments ...string) {
 func openCallosumFooter(t *testing.T, h *callosumHost, s *callosumSession, resume string) *conversation {
 	t.Helper()
 	t.Setenv("AXON_HOME", t.TempDir())
-	target := sessionTarget{dir: h.workspace, callosum: true, resume: resume}
+	target := sessionTarget{dir: h.workspace, resume: resume}
 	hello, err := s.hello(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)

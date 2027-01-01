@@ -359,6 +359,20 @@ func (s *callosumSession) ToolResult(ctx context.Context, callID string) (core.B
 	return core.Block{}, nil, nil
 }
 
+var _ resumeCatalog = (*callosumSession)(nil)
+
+func (s *callosumSession) Sessions(ctx context.Context, dir string) ([]resumeSummary, error) {
+	page, err := s.c.ListConversations(ctx, client.ConversationsOptions{Workspace: dir, Limit: callosumListPage})
+	if err != nil {
+		return nil, fmt.Errorf("list the saved conversations: %w", err)
+	}
+	rows := make([]resumeSummary, len(page.Conversations))
+	for i, c := range page.Conversations {
+		rows[i] = resumeSummary{ID: c.ID, FirstUser: c.Title, Modified: c.Updated}
+	}
+	return rows, nil
+}
+
 func (s *callosumSession) keepRetention(ctx context.Context, id string) {
 	page, err := s.c.Turns(ctx, id, client.TurnsOptions{Limit: 1})
 	s.retain = err == nil && len(page.Turns) > 0 && page.Turns[len(page.Turns)-1].Retained
@@ -451,5 +465,5 @@ func findCallosumConversation(workspace, id string, list func(after string) (cli
 	if id == "last" {
 		return "", fmt.Errorf("no conversation to resume in %s", workspace)
 	}
-	return "", fmt.Errorf("no conversation with id %q in %s", id, workspace)
+	return "", fmt.Errorf("no Callosum conversation with id %q in %s; native Axon sessions open only in a legacy Axon binary", id, workspace)
 }

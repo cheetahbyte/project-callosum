@@ -1,5 +1,3 @@
-// Package mcp is a client for Model Context Protocol servers and the single
-// tool that gives the model access to them.
 package mcp
 
 import (
@@ -21,12 +19,9 @@ type ServerConfig struct {
 	Args    []string
 	Env     map[string]string
 	Headers map[string]string
-	Roots   []string // directories a stdio server may ask for with roots/list
 
 	Exposure     Exposure       // resolved default for the server; never empty
 	ToolExposure []ExposureRule // in file order
-
-	Disabled bool // "enabled": false; only LoadAll returns these
 }
 
 // Stdio reports whether the server is configured to run as a subprocess.
@@ -50,17 +45,7 @@ type rawServer struct {
 // replace shared entries with the same name, including disabled entries.
 // Missing files are ignored; unreadable files and invalid entries produce
 // warnings. Servers are sorted by name.
-func LoadConfig(root string) ([]ServerConfig, []string) {
-	return loadConfig(root, false)
-}
-
-// LoadAll is LoadConfig with the entries that have "enabled": false, marked
-// Disabled, so that a report can list them. Their problems are not warned about.
-func LoadAll(root string) ([]ServerConfig, []string) {
-	return loadConfig(root, true)
-}
-
-func loadConfig(root string, withDisabled bool) ([]ServerConfig, []string) { //nolint:gocognit // legacy state machine kept intact
+func LoadConfig(root string) ([]ServerConfig, []string) { //nolint:gocognit // legacy state machine kept intact
 	paths := []string{filepath.Join(root, "mcp.json")}
 	if home, err := os.UserHomeDir(); err == nil {
 		paths = append([]string{filepath.Join(home, ".agents", "mcp.json")}, paths...)
@@ -103,15 +88,10 @@ func loadConfig(root string, withDisabled bool) ([]ServerConfig, []string) { //n
 			warnings = append(warnings, fmt.Sprintf("MCP server %q skipped: %v", name, err))
 			continue
 		}
-		disabled := r.Enabled != nil && !*r.Enabled
-		if disabled && !withDisabled {
+		if r.Enabled != nil && !*r.Enabled {
 			continue
 		}
-		warn := func(msg string) {
-			if !disabled {
-				warnings = append(warnings, msg)
-			}
-		}
+		warn := func(msg string) { warnings = append(warnings, msg) }
 		kind := r.Transport
 		if kind == "" {
 			kind = r.Type
@@ -127,7 +107,7 @@ func loadConfig(root string, withDisabled bool) ([]ServerConfig, []string) { //n
 			warn(fmt.Sprintf("MCP server %q skipped: it needs a command or a url", name))
 			continue
 		}
-		s := ServerConfig{Name: name, Env: map[string]string{}, Headers: map[string]string{}, Disabled: disabled, Exposure: Codemode}
+		s := ServerConfig{Name: name, Env: map[string]string{}, Headers: map[string]string{}, Exposure: Codemode}
 		if r.Exposure != nil {
 			e, ok := parseExposure(*r.Exposure)
 			if !ok {

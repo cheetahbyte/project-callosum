@@ -68,7 +68,7 @@ func openCallosumSession(ctx context.Context, target sessionTarget) openedSessio
 	}
 	exe, err := exec.LookPath("callosum")
 	if err != nil {
-		return openedSession{err: fmt.Errorf("find the callosum executable: %w", err)}
+		return openedSession{err: fmt.Errorf("find the callosum executable, which runs every Axon session: %w; install Callosum and put it on PATH", err)}
 	}
 	if !filepath.IsAbs(exe) {
 		return openedSession{err: fmt.Errorf("callosum resolves to the relative path %q; PATH must name its directory absolutely", exe)}
@@ -359,18 +359,21 @@ func (s *callosumSession) adopt(run client.Snapshot) {
 	if fresh {
 		s.send(callosumEvent(core.Event{Kind: core.EvNotice, Text: "Callosum conversation " + run.ConversationID}))
 	}
-	s.settings(callosumModelRef(run.Upstream, run.Model), effort)
+	s.changeState(callosumModelRef(run.Upstream, run.Model), effort, fresh)
 }
 
-func (s *callosumSession) settings(model, effort string) {
+func (s *callosumSession) settings(model, effort string) { s.changeState(model, effort, false) }
+
+func (s *callosumSession) changeState(model, effort string, changed bool) {
 	s.mu.Lock()
 	if model == "" {
 		model = s.state.Model
 	}
-	changed := model != s.state.Model || effort != s.state.Thinking
+	changed = changed || model != s.state.Model || effort != s.state.Thinking
 	s.state.Model, s.state.Thinking = model, effort
+	id := s.state.SessionID
 	s.mu.Unlock()
 	if changed {
-		s.send(terminalapi.Notification{Type: "state_changed", StateChanged: &terminalapi.StateChangedEvent{Model: model, Thinking: effort}})
+		s.send(terminalapi.Notification{Type: "state_changed", StateChanged: &terminalapi.StateChangedEvent{SessionID: id, Model: model, Thinking: effort}})
 	}
 }

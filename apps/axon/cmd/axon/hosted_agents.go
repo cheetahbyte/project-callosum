@@ -215,10 +215,8 @@ func agentInfos(agents []terminalapi.HostedAgent, now time.Time, elapsed time.Du
 // does not report.
 func (a *attachUI) agentStrip(elapsed time.Duration, glyph string) []tui.StripAgent {
 	strip := hostedAgentStrip(a.agentSnapshot, elapsed, glyph)
-	if a.target.callosum {
-		for i := range strip {
-			strip[i].Tokens = ""
-		}
+	for i := range strip {
+		strip[i].Tokens = ""
 	}
 	return strip
 }

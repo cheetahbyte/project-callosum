@@ -2,20 +2,12 @@ package prompt
 
 import "strings"
 
-func parseFrontmatter(src string) (map[string]string, string) {
-	fields, _, body := Frontmatter(src)
-	return fields, body
-}
-
-// Frontmatter is parseFrontmatter plus YAML block lists: a key with an empty
-// value followed by lines "  - item" gets those items in lists. fields keeps
-// the key with an empty value. Skills keep using parseFrontmatter, unchanged.
-func Frontmatter(src string) (fields map[string]string, lists map[string][]string, body string) { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
+func parseFrontmatter(src string) (fields map[string]string, body string) { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
 	src = strings.TrimPrefix(src, "\xef\xbb\xbf")
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	fields = map[string]string{}
 	if !strings.HasPrefix(src, "---\n") {
-		return fields, nil, src
+		return fields, src
 	}
 	rest := src[4:]
 	var block []string
@@ -34,7 +26,7 @@ func Frontmatter(src string) (fields map[string]string, lists map[string][]strin
 		rest = after
 	}
 	if !closed {
-		return fields, nil, src
+		return fields, src
 	}
 	for i := 0; i < len(block); i++ {
 		line := block[i]
@@ -60,28 +52,10 @@ func Frontmatter(src string) (fields map[string]string, lists map[string][]strin
 			value = strings.TrimSpace(strings.Join(parts, sep))
 		} else {
 			value = unquote(value)
-			if value == "" {
-				var items []string
-				for i+1 < len(block) && isListItem(block[i+1]) {
-					i++
-					items = append(items, unquote(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(block[i]), "-"))))
-				}
-				if items != nil {
-					if lists == nil {
-						lists = map[string][]string{}
-					}
-					lists[key] = items
-				}
-			}
 		}
 		fields[key] = value
 	}
-	return fields, lists, body
-}
-
-func isListItem(line string) bool {
-	t := strings.TrimSpace(line)
-	return t == "-" || strings.HasPrefix(t, "- ")
+	return fields, body
 }
 
 func blockStyle(v string) byte {

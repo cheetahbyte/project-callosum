@@ -90,7 +90,7 @@ func startMCPConversation(t *testing.T, h *mcpHost) (*conversation, string) {
 	t.Cleanup(func() { _ = s.Close() })
 	s.useAxonMCP(home)
 	state := terminalapi.StateResult{Cwd: workspace, RuntimeUpdates: true}
-	c := converse(t, &memorySession{notes: s.notes}, s, sessionTarget{dir: workspace, callosum: true}, state)
+	c := converse(t, &memorySession{notes: s.notes}, s, sessionTarget{dir: workspace}, state)
 	s.notes <- terminalapi.Notification{ApplyReply: func() { c.ui.screen.EndStart() }}
 	c.view()
 	return c, home

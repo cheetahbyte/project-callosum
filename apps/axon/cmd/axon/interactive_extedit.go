@@ -2,13 +2,9 @@ package main
 
 import "strings"
 
-// extEditResult is what the external editor left: the saved text, or why
-// the prompt stays as it was. remote names the sandbox an attached client
-// ran for instead of an editor.
 type extEditResult struct {
-	remote string
-	text   string
-	err    error
+	text string
+	err  error
 }
 
 // editorCommand is the command line that edits a file: VISUAL, or EDITOR

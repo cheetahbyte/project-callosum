@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/cheetahbyte/axon/internal/config"
 	"github.com/cheetahbyte/axon/internal/core"
 	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
@@ -27,7 +26,6 @@ func (c coreSession) Done() <-chan struct{} { return nil }
 func coreUI() (*attachUI, coreSession) {
 	a := hostedShortcutUI()
 	a.screen.EndStart()
-	a.localSettings = config.Settings{ChangeDirectory: true}
 	c := coreSession{prompts: make(chan string, 1)}
 	a.client = c
 	return a, c
@@ -72,9 +70,6 @@ func TestCoreSessionKeepsInputItCannotQueue(t *testing.T) {
 	}
 	if a.queueBusy || len(a.queued) != 0 {
 		t.Error("the input counts as queued")
-	}
-	if got := a.localHint(80); got != "" {
-		t.Errorf("hint offers queueing: %q", got)
 	}
 }
 

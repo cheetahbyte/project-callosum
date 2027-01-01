@@ -149,7 +149,3 @@ func runHint(room int, queued bool) string {
 	}
 	return ""
 }
-
-// hasQueued reports whether messages wait for this client: in the run's
-// queue, or taken back but not yet fitted into the editor.
-func (a *attachUI) hasQueued() bool { return len(a.queued) > 0 || len(a.queueDraft) > 0 }

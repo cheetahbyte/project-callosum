@@ -54,9 +54,7 @@ func (a *attachUI) loadModelCatalog(refresh bool) {
 		return func() {
 			a.modelCatalogBusy = false
 			if err != nil {
-				if refresh || a.target.callosum {
-					a.notice(tui.StyleError, "Model catalog unavailable: "+err.Error())
-				}
+				a.notice(tui.StyleError, "Model catalog unavailable: "+err.Error())
 			} else {
 				a.applyModelCatalog(catalog)
 				if refresh {
@@ -73,9 +71,7 @@ func (a *attachUI) applyModelCatalog(catalog terminalapi.ModelCatalog) {
 	a.modelCatalogReady = true
 	a.models, a.modelDetails, a.scopedModels = catalog.Models, catalog.Details, catalog.Scoped
 	a.dupIDs = sharedModelIDs(a.models)
-	if a.target.callosum {
-		a.state.Levels = catalog.Details[a.state.Model].Levels
-	}
+	a.state.Levels = catalog.Details[a.state.Model].Levels
 }
 
 func (a *attachUI) modelCatalogAvailable() bool {
@@ -177,9 +173,6 @@ func (a *attachUI) changeModel(refs []string, announce bool) { //nolint:gocognit
 			}
 			if chosen.Model != "" {
 				a.state.Model, a.state.Thinking, a.state.Levels = chosen.Model, chosen.Thinking, chosen.Levels
-				if detail, ok := a.modelDetails[chosen.Model]; ok && a.localHost {
-					a.state.ContextWindow = detail.Window
-				}
 				if announce {
 					a.notice(tui.StyleDim, fmt.Sprintf("Model %s, thinking %s.", tui.ModelLabel(chosen.Model), chosen.Thinking))
 				}

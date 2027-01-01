@@ -12,9 +12,6 @@ const (
 	RoleTool      = soma.RoleTool
 )
 
-// BlockType identifies the kind of content in a message block.
-type BlockType = soma.BlockType
-
 // Block types identify the content that a message block carries.
 const (
 	BlockText     = soma.BlockText
@@ -43,3 +40,12 @@ const (
 
 // Message is a conversation entry with a role and content blocks.
 type Message = soma.Message
+
+const (
+	DeltaText     = soma.DeltaText
+	DeltaThinking = soma.DeltaThinking
+	DeltaToolCall = soma.DeltaToolCall
+	DeltaNotice   = soma.DeltaNotice
+)
+
+type Delta = soma.Delta

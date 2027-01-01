@@ -2,19 +2,19 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cheetahbyte/axon/internal/config"
-	"github.com/cheetahbyte/axon/internal/host"
-	"github.com/cheetahbyte/soma/pkg/wire"
+	"github.com/cheetahbyte/axon/internal/terminalapi"
+	"github.com/cheetahbyte/axon/internal/tui"
+	"github.com/cheetahbyte/project-callosum/client"
 )
 
 type lifecycleSession struct {
@@ -33,177 +33,136 @@ func TestCloseSessionLeavesBeforeCancelling(t *testing.T) {
 	}
 }
 
-func openOwned(t *testing.T) openedSession {
-	t.Helper()
-	// Socket paths are short, unlike those of t.TempDir on macOS.
-	root, err := os.MkdirTemp("", "axon")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	t.Setenv("AXON_HOME", root)
-	t.Setenv("HOME", t.TempDir())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(wire.HeaderProtocol, strconv.Itoa(wire.Version))
-		if r.URL.Path == "/v1/upstreams" {
-			_ = json.NewEncoder(w).Encode(wire.Upstreams{Upstreams: []string{"test"}})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(wire.Info{Models: []config.ModelInfo{{ID: "model"}}})
-	}))
-	t.Cleanup(srv.Close)
-	if err := config.SaveConnection(root, srv.URL, "token", "test/model"); err != nil {
-		t.Fatal(err)
-	}
-	// The default search indexes into HOME in the background.
-	if err := os.WriteFile(filepath.Join(root, "settings.json"), []byte(`{"search":"builtin"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	r := openAxonSession(ctx, sessionTarget{dir: t.TempDir()})
-	if r.owned != nil {
-		t.Cleanup(func() { _ = r.owned.Stop() })
-	}
-	if r.err != nil {
-		t.Fatal(r.err)
-	}
-	if r.owned == nil {
-		t.Fatal("a new session is not hosted by this process")
-	}
-	return r
-}
-
-func ended(h sessionHost) bool {
-	select {
-	case <-h.Done():
-		return true
-	default:
-		return false
-	}
-}
-
-func awaitEnd(t *testing.T, h sessionHost) {
-	t.Helper()
-	select {
-	case <-h.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("the runtime did not end")
-	}
-}
-
-func TestOwnedHostOutlivesItsConnectionUntilReleased(t *testing.T) {
-	r := openOwned(t)
-	r.client.Leave()
-	if ended(r.owned) {
-		t.Fatal("leaving ended the runtime")
-	}
-	next := r.owned.Reconnect(t.Context())
-	if next.err != nil {
-		t.Fatal(next.err)
-	}
-	if next.owned != r.owned || next.hello.State.SessionID != r.hello.State.SessionID {
-		t.Fatal("reconnected to a different runtime")
-	}
-	next.owned.Release()
-	if _, err := next.client.State(t.Context()); err != nil {
-		t.Fatalf("release ended a runtime with a client: %v", err)
-	}
-	next.client.Leave()
-	awaitEnd(t, r.owned)
-}
-
-func TestDiscardStopsOnlyANewlyStartedHost(t *testing.T) {
-	r := openOwned(t)
-	again := r.owned.Reconnect(t.Context())
-	if again.err != nil {
-		t.Fatal(again.err)
-	}
-	again.discard(sessionTarget{owned: r.owned})
-	if ended(r.owned) {
-		t.Fatal("an abandoned rejoin stopped the runtime")
-	}
-	r.discard(sessionTarget{})
-	if !ended(r.owned) {
-		t.Fatal("an abandoned start left its runtime running")
-	}
-}
-
-func TestPeerJoinsLiveHostWithoutOwningIt(t *testing.T) {
-	r := openOwned(t)
-	id := r.hello.State.SessionID
-	if _, ok := host.Lookup(config.Root(), id); !ok {
-		t.Fatal("the session has no live host")
-	}
-	peer := openAxonSession(t.Context(), sessionTarget{resume: id})
-	if peer.err != nil {
-		t.Fatal(peer.err)
-	}
-	if peer.owned != nil {
-		t.Fatal("a joined session claims to own the host")
-	}
-	if n := r.owned.Peers(r.hello.ClientID); n != 1 {
-		t.Fatalf("peers = %d, want 1", n)
-	}
-	peer.client.Leave()
-	if ended(r.owned) {
-		t.Fatal("a leaving peer ended the runtime")
-	}
-}
-
-func TestLeaveShutsDownCommandRuntime(t *testing.T) {
-	log := filepath.Join(t.TempDir(), "requests")
-	script := `n=1; while read -r line; do printf '%s\n' "$line" >>"$0"; printf '{"id":%d,"result":{"version":1,"state":{}}}\n' $n; n=$((n+1)); done`
-	r := openAxonSession(t.Context(), sessionTarget{command: []string{"/bin/sh", "-c", script, log}})
-	if r.client != nil {
-		defer func() { _ = r.client.Close() }()
-	}
-	if r.err != nil {
-		t.Fatal(r.err)
-	}
-	r.client.Leave()
-	got, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(got), `"shutdown"`) || strings.Contains(string(got), `"detach"`) {
-		t.Fatalf("requests:\n%s", got)
-	}
-}
-
-type fakeHost struct {
-	sessionHost
-	done  chan struct{}
-	calls string
-}
-
-func (h *fakeHost) Done() <-chan struct{} { return h.done }
-func (h *fakeHost) Release()              { h.calls += "release"; close(h.done) }
-func (h *fakeHost) Stop() error           { h.calls += "stop"; close(h.done); return nil }
-
-func TestReleaseOwnedStopsOnlyWhenAsked(t *testing.T) {
+func TestSessionOpenedAfterTheUserLeftIsClosed(t *testing.T) {
 	t.Setenv("AXON_HOME", t.TempDir())
-	for stop, want := range map[bool]string{false: "release", true: "stop"} {
-		h := &fakeHost{done: make(chan struct{})}
-		a := attachUI{owned: h, stopOwned: stop}
-		if rt, _ := a.releaseOwned(); rt != nil {
-			t.Errorf("stop %v: an ended runtime is still held", stop)
-		}
-		if h.calls != want {
-			t.Errorf("stop %v: got %q, want %q", stop, h.calls, want)
-		}
+	s := newMemorySession()
+	release := make(chan struct{})
+	open := func(ctx context.Context, _ sessionTarget) openedSession {
+		<-ctx.Done()
+		<-release
+		return openedSession{client: s}
+	}
+	keys := make(chan tui.Key)
+	close(keys)
+	a, err := openTerminalSession(&tui.Terminal{}, keys, nil, sessionTarget{dir: t.TempDir()}, config.Settings{}, open)
+	if a != nil || err != nil {
+		t.Fatalf("leaving during the start gave %v, %v", a, err)
+	}
+	close(release)
+	if got := callosumReceive(t, s.calls, "close"); got.method != "close" {
+		t.Fatalf("the abandoned session got %q, want close", got.method)
 	}
 }
 
-func TestRejoinOnlyWhileOwnedHostServes(t *testing.T) {
-	h := &fakeHost{done: make(chan struct{})}
-	a := attachUI{owned: h}
-	if !a.rejoinOwned() || a.switchTo == nil || !a.switchTo.rejoin {
-		t.Fatal("a dropped connection did not rejoin the live runtime")
+func installFakeCallosum(t *testing.T, h *callosumHost) (ran string) {
+	t.Helper()
+	bin, ran := isolateHomes(t)
+	home, err := os.MkdirTemp("", "callosum")
+	if err != nil {
+		t.Fatal(err)
 	}
-	close(h.done)
-	a.switchTo = nil
-	if a.rejoinOwned() || a.switchTo != nil {
-		t.Fatal("rejoined an ended runtime")
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv("CALLOSUM_HOME", home)
+	if err := os.Mkdir(filepath.Join(home, "host"), 0o700); err != nil {
+		t.Fatal(err)
 	}
+	sum := sha256.Sum256([]byte(h.workspace))
+	l, err := net.Listen("unix", filepath.Join(home, "host", hex.EncodeToString(sum[:8])+".sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h.handler, ReadHeaderTimeout: conversationWait}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	if _, err := os.Stat(filepath.Join(bin, "callosum")); err != nil {
+		t.Fatal(err)
+	}
+	return ran
+}
+
+func TestOpenCallosumSessionJoinsTheWorkspaceHost(t *testing.T) {
+	h, _ := startCallosumHost(t)
+	ran := installFakeCallosum(t, h)
+	r := openCallosumSession(t.Context(), sessionTarget{dir: h.workspace, model: "demo/team/m", effort: "high"})
+	defer r.discard()
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if st := r.hello.State; st.SessionID != "" || st.Cwd != h.workspace || st.Model != "demo/team/m" || st.Thinking != "high" {
+		t.Fatalf("state = %+v", st)
+	}
+	if err := r.client.Prompt(t.Context(), "one", nil); err != nil {
+		t.Fatal(err)
+	}
+	if req := callosumReceive(t, h.starts, "start"); req.ConversationID != "" || req.Upstream != "demo" || req.Model != "team/m" || req.Effort != "high" {
+		t.Fatalf("start = %+v", req)
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Fatalf("started another host next to a running one (%v)", err)
+	}
+}
+
+func TestOpenCallosumSessionResumesOnlyItsOwnConversations(t *testing.T) {
+	h, _ := startCallosumHost(t)
+	installFakeCallosum(t, h)
+	h.latest = client.Snapshot{RunID: "old", ConversationID: "conv", Status: client.StatusEnded, Upstream: "demo", Model: "m"}
+	for _, id := range []string{"conv", "last"} {
+		r := openCallosumSession(t.Context(), sessionTarget{dir: h.workspace, resume: id})
+		if r.err != nil || r.hello.State.SessionID != "conv" || r.hello.State.Model != "demo/m" {
+			t.Errorf("resume %q = %+v, %v", id, r.hello.State, r.err)
+		}
+		r.discard()
+	}
+
+	native := filepath.Join(os.Getenv("AXON_HOME"), "sessions", "20270101_abc123.jsonl")
+	writeHostedFile(t, os.Getenv("AXON_HOME"), "sessions/20270101_abc123.jsonl")
+	for _, id := range []string{"unknown", "con", "abc123", native} {
+		r := openCallosumSession(t.Context(), sessionTarget{dir: h.workspace, resume: id})
+		r.discard()
+		if r.err == nil || !strings.Contains(r.err.Error(), id) || !strings.Contains(r.err.Error(), "legacy Axon binary") || r.hello.State.SessionID != "" {
+			t.Errorf("resume %q = %+v, %v; want a refusal", id, r.hello.State, r.err)
+		}
+	}
+	if len(h.starts) != 0 {
+		t.Error("resuming started a run")
+	}
+}
+
+func TestOpenCallosumSessionWithoutCallosumFails(t *testing.T) {
+	bin, ran := isolateHomes(t)
+	if err := os.Remove(filepath.Join(bin, "callosum")); err != nil {
+		t.Fatal(err)
+	}
+	r := openCallosumSession(t.Context(), sessionTarget{dir: t.TempDir()})
+	if r.client != nil || r.err == nil || !strings.Contains(r.err.Error(), "install Callosum") {
+		t.Fatalf("session %v, error %v; want none and an error that names callosum", r.client, r.err)
+	}
+	keys := make(chan tui.Key)
+	a, err := openTerminalSession(&tui.Terminal{}, keys, nil, sessionTarget{dir: t.TempDir()}, config.Settings{}, openCallosumSession)
+	if a != nil || err == nil || !strings.Contains(err.Error(), "callosum") {
+		t.Fatalf("the terminal opened %v, %v", a, err)
+	}
+	expectNothingRan(t, ran)
+}
+
+func TestOpenCallosumSessionRefusesARelativeExecutable(t *testing.T) {
+	_, ran := isolateHomes(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeHostedFile(t, dir, "bin/callosum")
+	if err := os.Chmod("bin/callosum", 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "bin")
+	if r := openCallosumSession(t.Context(), sessionTarget{dir: dir}); r.client != nil || r.err == nil {
+		t.Fatalf("session %v, error %v", r.client, r.err)
+	}
+	expectNothingRan(t, ran)
+}
+
+func (c *conversation) inspect(read func(*attachUI)) {
+	c.t.Helper()
+	done := make(chan struct{})
+	c.s.notes <- terminalapi.Notification{ApplyReply: func() { read(c.ui); close(done) }}
+	callosumReceive(c.t, done, "look at the terminal")
 }

@@ -51,15 +51,11 @@ func TestConfigMergesSharedServers(t *testing.T) {
 	if s := servers[1]; s.Command != "override-command" || len(s.Env) != 0 || s.Exposure != Codemode {
 		t.Errorf("root entry did not replace the entire shared entry: %+v", s)
 	}
-	if s := servers[2]; s.Command != "enabled-command" || s.Disabled {
+	if s := servers[2]; s.Command != "enabled-command" {
 		t.Errorf("root entry did not reenable shared server: %+v", s)
 	}
 	if s := servers[3]; s.URL != "http://127.0.0.1/shared" || s.Headers["Authorization"] != "shared-token" {
 		t.Errorf("shared server = %+v", s)
-	}
-	all, warnings := LoadAll(root)
-	if len(warnings) != 0 || len(all) != 5 || all[0].Name != "disabled" || !all[0].Disabled || all[0].Command != "disabled-command" {
-		t.Fatalf("LoadAll = %+v, warnings = %v", all, warnings)
 	}
 }
 

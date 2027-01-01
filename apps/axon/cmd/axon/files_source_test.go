@@ -11,9 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/cheetahbyte/axon/internal/app"
-	"github.com/cheetahbyte/axon/internal/tui"
 )
 
 func TestRankPaths(t *testing.T) {
@@ -191,36 +188,5 @@ func TestListFilesHonorsGitignoreAndSkipsGit(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{".env", ".gitignore", "keep/a b.go"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestCDCompletionDispatchesTheSelectedPath(t *testing.T) {
-	t.Setenv("AXON_HOME", t.TempDir())
-	cases := []struct {
-		text, dest string
-	}{
-		{"/cd ax", "/tmp/axon"},
-		{"/cd   ax", "/tmp/axon"},
-		{"/cd\t\tax", "/tmp/axon"},
-		{"/cd \t ../ax", "/tmp/axon"},
-		{"/cd  ~/My Projects/ax", "/Users/me/My Projects/axon"},
-	}
-	for _, c := range cases {
-		tok, ok := tui.FindCDToken(c.text, len(c.text))
-		if !ok || tok.First {
-			t.Fatalf("%q: token %+v %v", c.text, tok, ok)
-		}
-		it := dirItem(c.dest)
-		if it.Label != c.dest+"/" || it.Value != c.dest || it.Args || it.Note {
-			t.Fatalf("%q: item %+v", c.dest, it)
-		}
-		text, cur := tui.ApplyCompletion(c.text, tok, it.Value, it.Args)
-		if cur != len(text) || strings.HasSuffix(text, " ") {
-			t.Errorf("%q: completed to %q at %d", c.text, text, cur)
-		}
-		name, args, ok := app.Command(strings.TrimSpace(text))
-		if !ok || name != "cd" || args != c.dest {
-			t.Errorf("%q: dispatches %q %q %v, want cd %q", c.text, name, args, ok, c.dest)
-		}
 	}
 }

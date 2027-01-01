@@ -7,6 +7,8 @@ Snapshot of the Axon working tree, taken 2027-01-01. The source checkout remains
 - 569 files copied byte for byte. SHA-256 of the sorted `shasum -a 256` manifest, before the edits below: `dd05aac30b49e6b744f5da1adf6b69f8b8c17a4be1a98ca7cf4506b3efb5294f`.
 - Module path is still `github.com/cheetahbyte/axon`.
 
+**After the import, the native engine was removed** and Axon became a client of Callosum only. Everything below describes the snapshot, not the current tree.
+
 ## Uncommitted source work included
 
 Modified: `cmd/axon/{attach,hosted_agents,interactive_commands,interactive_view,terminal_callosum,terminal_callosum_events,terminal_callosum_input_test,terminal_callosum_test,terminal_session}.go`, `docs/callosum.md`, `internal/terminalapi/notification.go`.
@@ -55,6 +57,8 @@ rsync -a "$work/snapshot/" apps/axon/
 git status --short apps/axon
 ```
 
-The final status should list only the uncommitted source work and the changes above. Commit that separately on top of the merge.
+These steps apply to the snapshot as imported. The current tree lacks the native engine and the scripts and designs that served it, so restoring it over the merged history also shows those deletions.
+
+For the snapshot, the final status should list only the uncommitted source work and the changes above. Commit that separately on top of the merge.
 
 The filter steps were tried in a disposable clone: 515 commits became 472, and the resulting files differed from this snapshot only as listed above. That trial did not yet drop `quickjs.wasm`, a deleted binary found in old commits. The fetch, merge and restore steps have not been run. Filtering rewrites commit IDs and keeps author emails and commit messages, so review those and run a secret scanner before publishing.

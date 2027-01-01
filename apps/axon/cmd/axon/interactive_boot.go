@@ -24,13 +24,8 @@ func bootTyping(k tui.Key, empty bool) bool {
 	return false
 }
 
-// bootFrame returns the draw function for the frame shown while the session
-// starts or connects, so the composer takes typing before hello returns.
-// The status names what is under way. On the start screen of a local
-// session it is drawn from settings alone: the default model, the directory
-// cwd, and its branch, read once here.
 func (a *attachUI) bootFrame(status, cwd string) func() {
-	local := a.localHost && cwd != ""
+	local := cwd != ""
 	if local && slices.Contains(a.segments, "git") {
 		a.git = gitBranch(cwd)
 	}
@@ -41,10 +36,7 @@ func (a *attachUI) bootFrame(status, cwd string) func() {
 		}
 		lines, row, col := a.editor.RenderBox(a.boxWidth(), 1)
 		a.screen.SetPrompt(lines, row, col)
-		left := ""
-		if local && a.localSettings.DefaultModel != "" {
-			left = modelText(a.localSettings.DefaultModel, nil)
-		}
+		left := modelText(a.target.model, nil)
 		a.screen.SetHint(left, a.idleHint(left))
 		segs := []tui.Segment{{Name: "connecting", Text: status, Left: true}}
 		if local && start {

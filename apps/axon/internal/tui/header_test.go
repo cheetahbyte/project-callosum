@@ -32,13 +32,3 @@ func TestStartHeaderNarrow(t *testing.T) {
 		t.Errorf("version line too wide: %q", got)
 	}
 }
-
-func TestUpdateNoticeIsGreenWithoutDimming(t *testing.T) {
-	for _, width := range []int{24, 40, 80} {
-		rows := StartHeaderWithUpdate(width, "@ 487760d", false, true)
-		line := rows[len(rows)-1]
-		if !strings.Contains(line, StyleDimOff+"\x1b[32m↑ ") || !strings.Contains(line, "axon update"+StyleFgOff) {
-			t.Errorf("width %d: unexpected notice %q", width, line)
-		}
-	}
-}

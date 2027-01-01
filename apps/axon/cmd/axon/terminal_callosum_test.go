@@ -39,6 +39,8 @@ type callosumHost struct {
 	textOnly  bool
 	refuse    bool
 	received  [][]byte
+	saved     []client.ConversationSummary
+	handler   http.Handler
 }
 
 func startCallosumHost(t *testing.T) (*callosumHost, *client.Client) {
@@ -96,7 +98,13 @@ func startCallosumHost(t *testing.T) (*callosumHost, *client.Client) {
 	})
 	mux.HandleFunc("POST /v1/runs/{id}/steer", h.handleSteer)
 	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"version": 1, "threads": []client.ConversationSummary{{ID: "conv", Workspace: h.workspace}}})
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		threads := h.saved
+		if threads == nil {
+			threads = []client.ConversationSummary{{ID: "conv", Workspace: h.workspace}}
+		}
+		reply(w, map[string]any{"version": 1, "threads": threads})
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, h.latest)
@@ -140,6 +148,7 @@ func startCallosumHost(t *testing.T) (*callosumHost, *client.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.handler = mux
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
@@ -493,10 +502,10 @@ func TestCallosumModelNeedsAProvider(t *testing.T) {
 
 func TestCallosumModelPickerDrivesNextTurn(t *testing.T) {
 	h, s := startCallosumSession(t)
-	a := attachUI{client: s, target: sessionTarget{callosum: true}}
+	a := attachUI{client: s, target: sessionTarget{}}
 	for _, name := range []string{"model", "effort"} {
 		cmd, _ := findCommand(name)
-		if !a.commandEnabled(cmd) {
+		if !a.commandSupported(cmd) {
 			t.Fatalf("/%s hidden for Callosum", name)
 		}
 	}

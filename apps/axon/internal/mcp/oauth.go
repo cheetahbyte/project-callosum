@@ -20,7 +20,11 @@ import (
 	"github.com/cheetahbyte/soma/pkg/auth"
 )
 
-const loginLimit = 5 * time.Minute
+const (
+	loginLimit      = 5 * time.Minute
+	protocolVersion = "2025-11-25"
+	clientName      = "axon"
+)
 
 // LoginOptions controls browser launch and progress output during OAuth login.
 type LoginOptions struct {
@@ -42,7 +46,7 @@ func Login(ctx context.Context, root string, cfg ServerConfig, o LoginOptions) e
 	if cfg.Stdio() {
 		return fmt.Errorf("server %q is a stdio server; stdio servers take their credentials from env in mcp.json", cfg.Name)
 	}
-	if hasHeader(cfg.Headers, "Authorization") {
+	if hasAuthorizationHeader(cfg) {
 		return fmt.Errorf("server %q sends an Authorization header from mcp.json, so it does not use OAuth", cfg.Name)
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginLimit)
@@ -218,10 +222,15 @@ func secureEndpoint(raw string) error {
 // probe sends an unauthenticated initialize to learn whether the server
 // wants authorization, and returns its WWW-Authenticate challenge.
 func probe(ctx context.Context, cfg ServerConfig) (challenge string, needed bool, err error) {
-	body, _ := marshalRequest(json.RawMessage("1"), "initialize", map[string]any{
-		"protocolVersion": protocolVersion,
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": clientName, "version": "1"},
+	body, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+		"params": map[string]any{
+			"protocolVersion": protocolVersion,
+			"capabilities":    map[string]any{},
+			"clientInfo":      map[string]any{"name": clientName, "version": "1"},
+		},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, bytes.NewReader(body))
 	if err != nil {

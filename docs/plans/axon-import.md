@@ -33,3 +33,13 @@ Follow with adapter wiring for jobs, delegation, MCP and queues after the contra
 - Saved notification display: one worker per client (apps/web and apps/axon history only). Confirm system notifications never appear as user steering; preserve actual user corrections.
 
 - Idle notification attribution: runtime/history worker owns origin propagation through queues and SDK turns, plus narrowly coupled Axon and web readers. Test after restart, preserve ordinary user text.
+
+## Cutover (approved)
+
+- Axon lead owns apps/axon exclusively. Remove the native backend and route normal interactive startup through the public SDK. Preserve the renderer, behavior tests, settings and MCP integration. Keep --callosum as a harmless alias. Do not silently interpret legacy session IDs. No legacy RPC/headless engine; external consumers continue using their existing binary. Verify CLI startup, no native dependency and focused tests. Document any subdivisions here before delegating.
+  - Lead: `cmd/axon` production code and the CLI contract, then integration and review.
+  - Packages worker: `internal/` and `go.mod`, after the command builds. Keep only what the TUI, `axon mcp` and `axon search`/`fetch` use.
+  - Tests worker: `cmd/axon/*_test.go`. Delete only tests of removed native behavior; port presentation tests to the Callosum session.
+  - Docs worker: `README.md`, `IMPORT.md`, `GLOSSARY.md`, `CHANGELOG.md`, `docs/` and `scripts/` in `apps/axon`. Call the product Axon TUI; the executable stays `axon`.
+- Homebrew worker owns Formula/ and docs/homebrew.md. One explicit URL tap from this repository, two formulae; Axon installs Callosum too. Verify install recipes locally without installing or publishing. Requires final CLI contract, not the native code.
+- Coordinator owns root docs, CI, comment locks and combined checks. No change to external checkouts, installed binaries or live services.

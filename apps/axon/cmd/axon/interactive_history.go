@@ -386,7 +386,7 @@ func (a *attachUI) loadHistoryTail() {
 		p, err := hv.tailPage(h, want)
 		return func() {
 			a.histLoading = false
-			if err != nil && a.target.callosum {
+			if err != nil {
 				a.notice(tui.StyleError, "Could not display Callosum history: "+cleanLine(err.Error()))
 				a.drawAll()
 				return

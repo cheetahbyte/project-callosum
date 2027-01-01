@@ -18,12 +18,9 @@ type Notification struct {
 	OpFinished     *OperationFinished
 	Question       *QuestionEvent
 	QuestionClosed *QuestionClosed
-	PreviewRequest *PreviewRequestEvent
-	Clients        []ClientInfo       // clients_changed
 	StateChanged   *StateChangedEvent // state_changed
 	Runtime        *RuntimeState      // runtime_changed
 	Agents         []HostedAgent      // agents_changed: all live subagents, and nothing else of the state
-	Detached       *DetachedEvent     // detached
 }
 
 // OperationStarted is the operation_started notification payload.
@@ -70,26 +67,10 @@ type QuestionClosed struct {
 
 // StateChangedEvent is the state_changed notification payload.
 type StateChangedEvent struct {
-	Model    string   `json:"model"`
-	Thinking string   `json:"thinking"`
-	Levels   []string `json:"levels"`
-	ReadOnly bool     `json:"read_only"`
-	Cwd      string   `json:"cwd"`
-}
-
-// DetachedEvent is the detached notification payload.
-type DetachedEvent struct {
-	Reason     string `json:"reason"`
-	ByClientID string `json:"by_client_id,omitempty"`
-}
-
-// PreviewRequestEvent is the preview_request notification payload sent by the
-// remote sandbox when its preview_port tool asks the local client to open or
-// close a port forward.
-type PreviewRequestEvent struct {
-	OperationID string `json:"operation_id"`
-	RequestID   string `json:"request_id"`
-	Action      string `json:"action"`
-	Port        int    `json:"port"`
-	LocalPort   int    `json:"local_port,omitempty"`
+	SessionID string   `json:"session_id,omitempty"`
+	Model     string   `json:"model"`
+	Thinking  string   `json:"thinking"`
+	Levels    []string `json:"levels"`
+	ReadOnly  bool     `json:"read_only"`
+	Cwd       string   `json:"cwd"`
 }

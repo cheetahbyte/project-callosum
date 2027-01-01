@@ -9,7 +9,7 @@ import (
 	"github.com/cheetahbyte/axon/internal/tui"
 )
 
-func TestRemoteSteeringRestoresRejectedImageDraft(t *testing.T) {
+func TestSteeringRestoresRejectedImageDraft(t *testing.T) {
 	a := attachUI{editor: tui.NewEditor(nil), screen: tui.NewScreen(nil), width: 80, opID: "op1"}
 	a.editor.SetText("remote draft ")
 	if err := a.editor.AddAttachment(core.Image{Name: "waiting.png", Data: []byte{1, 2, 3}}); err != nil {

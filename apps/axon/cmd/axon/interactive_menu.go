@@ -1,20 +1,15 @@
 package main
 
 import (
-	"errors"
 	"strings"
 	"time"
 
-	"github.com/cheetahbyte/axon/internal/agentdef"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
 
 const (
 	fileTimeout = 5 * time.Second
-	noDirSearch = "directory suggestions need fsearch; see the search setting"
 )
-
-var errNoDirSearch = errors.New(noDirSearch)
 
 type fileResult struct {
 	seq   int
@@ -49,11 +44,6 @@ func enterRuns(first bool, it tui.Item) bool {
 	return !it.Args || it.Optional
 }
 
-// updateCommands opens, updates, or closes the completion menu after key k
-// went to the editor: the commands for a /name token, and in a local session
-// the directories for the argument of /cd and the files and agents for an @
-// token. A history move leaves it closed, so that Up and Down keep walking
-// the history.
 func (a *attachUI) updateCommands(k tui.Key) {
 	a.menu = nil
 	text, cur := a.editor.Text(), a.editor.Cursor()
@@ -64,8 +54,8 @@ func (a *attachUI) updateCommands(k tui.Key) {
 		a.resetHostedFiles()
 		return
 	}
-	if tok, cd, ok := a.hostedFileToken(); ok {
-		a.updateHostedFiles(tok, cd)
+	if tok, ok := a.hostedFileToken(); ok {
+		a.updateHostedFiles(tok)
 		return
 	}
 	a.resetHostedFiles()
@@ -87,7 +77,7 @@ func (a *attachUI) updateCommands(k tui.Key) {
 func (a *attachUI) commandKey(k tui.Key) bool { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
 	f := &a.hostedFiles
 	if f.source != nil {
-		if tok, cd, ok := a.hostedFileToken(); !ok || cd != f.cd || tok != a.menuTok || f.dir != a.state.Cwd {
+		if tok, ok := a.hostedFileToken(); !ok || tok != a.menuTok || f.dir != a.state.Cwd {
 			a.resetHostedFiles()
 		} else if k.Name == "esc" && (a.menu != nil || f.cancel != nil) {
 			a.dismissHostedFiles()
@@ -132,25 +122,5 @@ func (a *attachUI) cdArgument(text string, cur int) bool {
 	if cur <= len("/cd") || !strings.HasPrefix(text, "/cd") || strings.IndexAny(text, " \t\n") != len("/cd") {
 		return false
 	}
-	c, _ := findCommand("cd")
-	return a.commandEnabled(c)
-}
-
-func dirItem(path string) tui.Item {
-	return tui.Item{Label: path + "/", Value: path}
-}
-
-// agentItems are the menu entries of the subagents in defs whose mention
-// holds typed, the text after the @.
-func agentItems(defs []agentdef.Definition, typed string) []tui.Item {
-	typed = strings.ToLower(typed)
-	var items []tui.Item
-	for _, d := range defs {
-		mention := agentdef.MentionPrefix + d.Name
-		if !strings.Contains(strings.ToLower(mention[1:]), typed) {
-			continue
-		}
-		items = append(items, tui.Item{Label: cleanLine(d.Name) + " (agent)", Detail: cleanLine(d.Description), Value: mention, Args: true})
-	}
-	return items
+	return offers[directoryControls](a.client)
 }

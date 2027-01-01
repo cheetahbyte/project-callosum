@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cheetahbyte/axon/internal/compact"
 	"github.com/cheetahbyte/axon/internal/core"
+	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
 	"github.com/rivo/uniseg"
 )
@@ -44,7 +44,7 @@ func categoryStyle(name string) string {
 // barCells divides n cells among cats in proportion to their tokens out of
 // total. Every category with tokens gets at least one cell; Free space
 // gets what is left.
-func barCells(cats []compact.Category, total, n int) []int {
+func barCells(cats []terminalapi.ContextCategory, total, n int) []int {
 	cells := make([]int, len(cats))
 	if total <= 0 {
 		return cells
@@ -81,8 +81,8 @@ func percent(part, total int) string {
 // the parts of the system prompt and the tools, and the provider's numbers
 // for the last request. used and window are the status line's figures;
 // window is zero when unknown.
-func contextLines(cats []compact.Category, used, window int, last *core.Usage, width int) []string { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
-	var shown []compact.Category
+func contextLines(cats []terminalapi.ContextCategory, used, window int, last *core.Usage, width int) []string { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
+	var shown []terminalapi.ContextCategory
 	for _, c := range cats {
 		if c.Tokens > 0 || c.Name == freeSpace {
 			shown = append(shown, c)

@@ -1,4 +1,4 @@
-# Axon terminal parity checklist
+# Axon TUI parity checklist
 
 **Verdict:** `axon --callosum` is good enough for text-only turns. It is not at parity with native Axon. Most remaining gaps are in the adapter: the SDK gained the needed calls in [#65](https://github.com/cheetahbyte/project-callosum/pull/65), but Axon still pins a version from before it. Four things need more than wiring: restored usage and cost, MCP connection state, `/compact`, and `/btw` while idle.
 

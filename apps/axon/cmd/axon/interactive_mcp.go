@@ -17,13 +17,6 @@ var styleGreen = "\x1b[" + tui.ColorGreen + "m"
 // browser, and the runtime gives up after five minutes.
 const mcpLoginWait = 5*time.Minute + 15*time.Second
 
-func mcpSegmentText(connected, enabled int) string {
-	if enabled == 0 {
-		return ""
-	}
-	return fmt.Sprintf("mcp %d/%d", connected, enabled)
-}
-
 // mcpPanel is the open /mcp panel: the runtime's last status reply, and the
 // actions this client started that have not replied yet.
 type mcpPanel struct {

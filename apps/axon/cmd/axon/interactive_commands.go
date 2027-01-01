@@ -12,12 +12,11 @@ import (
 // dispatch and the completion menu; any other slash command the host lists,
 // a template or a skill, is sent to the host as a prompt.
 type builtin struct {
-	name   string
-	desc   string
-	args   argKind
-	remote bool                       // also offered on a remote attachment, through the RPC calls every host has
-	needs  func(terminalSession) bool // the capability it uses; nil when every session will do
-	run    func(a *attachUI, args string)
+	name  string
+	desc  string
+	args  argKind
+	needs func(terminalSession) bool // the capability it uses; nil when every session will do
+	run   func(a *attachUI, args string)
 }
 
 // argKind says whether a command takes arguments and, in the menu, whether
@@ -31,23 +30,23 @@ const (
 )
 
 var builtins = []builtin{
-	{"model", "Pick a model, or refresh the model list", noArgs, true, offers[modelControls], (*attachUI).cmdModel},
-	{"effort", "Pick the thinking level", noArgs, true, offers[thinkingControls], func(a *attachUI, _ string) { a.openEffortPicker() }},
-	{"scoped", "Pick the models that /model offers and Ctrl+P switches between", noArgs, false, offers[scopedModelControls], func(a *attachUI, _ string) { a.hostedScoped() }},
-	{"new", "Start a new session", noArgs, false, nil, func(a *attachUI, _ string) { a.switchTo = &hostedSwitch{} }},
-	{"resume", "Continue an earlier session of this directory", noArgs, false, offers[resumeCatalog], func(a *attachUI, _ string) { a.hostedResume() }},
-	{"cd", "Change the working directory, or return to the session directory", wantsArgs, false, offers[directoryControls], (*attachUI).hostedCD},
-	{"compact", "Compact the conversation, optionally with instructions", optionalArgs, true, offers[compactControls], (*attachUI).cmdCompact},
-	{"handoff", "Write a handoff document and continue from it in a new session", optionalArgs, false, offers[handoffControls], (*attachUI).hostedHandoff},
-	{"btw", "Ask a side question without adding it to the conversation", wantsArgs, false, offers[asideControls], (*attachUI).hostedBtw},
-	{"ro", "Toggle read-only mode", noArgs, true, offers[readOnlyControls], (*attachUI).cmdReadOnly},
-	{"context", "Show what fills the context", noArgs, false, offers[contextControls], func(a *attachUI, _ string) { a.hostedContext() }},
-	{"mcp", "Show MCP servers", noArgs, false, offersMCP, func(a *attachUI, _ string) { a.cmdMCP() }},
-	{"tasks", "Show background commands and their output, or stop one with /tasks stop <id>", optionalArgs, false, offers[taskControls], (*attachUI).hostedTasks},
-	{"agents", "Show the agents of this session", noArgs, false, offers[agentLister], func(a *attachUI, _ string) { a.hostedAgents() }},
-	{"restart", "Restart the terminal client and reconnect to this session", noArgs, false, nil, func(a *attachUI, _ string) { a.hostedRestart() }},
-	{"detach", "Return to the shell and keep the session, once its work finishes", noArgs, true, nil, (*attachUI).cmdDetach},
-	{"quit", "Quit; asks first when that would stop work or other clients' session", noArgs, true, nil, (*attachUI).cmdQuit},
+	{"model", "Pick a model, or refresh the model list", noArgs, offers[modelControls], (*attachUI).cmdModel},
+	{"effort", "Pick the thinking level", noArgs, offers[thinkingControls], func(a *attachUI, _ string) { a.openEffortPicker() }},
+	{"scoped", "Pick the models that /model offers and Ctrl+P switches between", noArgs, offers[scopedModelControls], func(a *attachUI, _ string) { a.hostedScoped() }},
+	{"new", "Start a new session", noArgs, nil, func(a *attachUI, _ string) { a.switchTo = &hostedSwitch{} }},
+	{"resume", "Continue an earlier session of this directory", noArgs, offers[resumeCatalog], func(a *attachUI, _ string) { a.hostedResume() }},
+	{"cd", "Change the working directory, or return to the session directory", wantsArgs, offers[directoryControls], (*attachUI).hostedCD},
+	{"compact", "Compact the conversation, optionally with instructions", optionalArgs, offers[compactControls], (*attachUI).cmdCompact},
+	{"handoff", "Write a handoff document and continue from it in a new session", optionalArgs, offers[handoffControls], (*attachUI).hostedHandoff},
+	{"btw", "Ask a side question without adding it to the conversation", wantsArgs, offers[asideControls], (*attachUI).hostedBtw},
+	{"ro", "Toggle read-only mode", noArgs, offers[readOnlyControls], (*attachUI).cmdReadOnly},
+	{"context", "Show what fills the context", noArgs, offers[contextControls], func(a *attachUI, _ string) { a.hostedContext() }},
+	{"mcp", "Show MCP servers", noArgs, offersMCP, func(a *attachUI, _ string) { a.cmdMCP() }},
+	{"tasks", "Show background commands and their output, or stop one with /tasks stop <id>", optionalArgs, offers[taskControls], (*attachUI).hostedTasks},
+	{"agents", "Show the agents of this session", noArgs, offers[agentLister], func(a *attachUI, _ string) { a.hostedAgents() }},
+	{"restart", "Restart Axon and reconnect to this conversation", noArgs, nil, func(a *attachUI, _ string) { a.hostedRestart() }},
+	{"detach", "Return to the shell; Callosum keeps working", noArgs, nil, (*attachUI).cmdDetach},
+	{"quit", "Quit; Callosum keeps working", noArgs, nil, (*attachUI).cmdQuit},
 }
 
 func findCommand(name string) (builtin, bool) {
@@ -57,19 +56,6 @@ func findCommand(name string) (builtin, bool) {
 		}
 	}
 	return builtin{}, false
-}
-
-// commandEnabled reports whether c runs here: where it is offered, in a
-// session with the capability it uses.
-func (a *attachUI) commandEnabled(c builtin) bool {
-	return a.commandOffered(c) && a.commandSupported(c)
-}
-
-func (a *attachUI) commandOffered(c builtin) bool {
-	if !a.localHost {
-		return c.remote || a.target.callosum && (c.name == "agents" || c.name == "mcp")
-	}
-	return c.name != "cd" || a.localSettings.ChangeDirectory
 }
 
 func (a *attachUI) commandSupported(c builtin) bool {
@@ -85,11 +71,7 @@ func (a *attachUI) command(trimmed string) bool {
 
 func (a *attachUI) runCommand(name, args string) bool {
 	c, ok := findCommand(name)
-	if ok && a.target.callosum && !a.commandOffered(c) {
-		a.unsupported("/" + name)
-		return true
-	}
-	if !ok || !a.commandOffered(c) {
+	if !ok {
 		return false
 	}
 	if !a.commandSupported(c) {
@@ -105,10 +87,6 @@ func (a *attachUI) runCommand(name, args string) bool {
 }
 
 func (a *attachUI) cmdModel(args string) {
-	if !a.localHost && !a.target.callosum {
-		a.openModelPicker()
-		return
-	}
 	a.hostedModelCommand(args)
 }
 
@@ -153,7 +131,7 @@ func (a *attachUI) cmdReadOnly(string) {
 func (a *attachUI) slashCommands() []terminalapi.SlashCommand {
 	out := make([]terminalapi.SlashCommand, 0, len(builtins)+len(a.commands))
 	for _, c := range builtins {
-		if !a.commandEnabled(c) {
+		if !a.commandSupported(c) {
 			continue
 		}
 		args := "none"

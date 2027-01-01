@@ -1,5 +1,4 @@
 // Run with go run ./scripts/welcome-preview to preview the static welcome
-// signal and a simulated update notice without opening an Axon session.
 package main
 
 import (
@@ -20,7 +19,7 @@ func main() {
 	editor := tui.NewEditor(nil)
 	keys := term.Keys()
 	for {
-		screen.SetStart(tui.StartHeaderWithUpdate(term.Width(), "@ 487760d", false, true))
+		screen.SetStart(tui.StartHeader(term.Width(), "@ 487760d", false))
 		screen.SetPrompt(editor.RenderBox(tui.BoxWidth(term.Width(), true), 1))
 		screen.SetHint("", "Ctrl+C: exit")
 		screen.Paint()

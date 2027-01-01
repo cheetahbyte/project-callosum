@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -20,49 +18,6 @@ import (
 	"github.com/cheetahbyte/axon/internal/terminalapi"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
-
-func init() {
-	commands["attach"] = attachCommand
-	usageArgs["attach"] = "[--session <id>] | [--label <name>] -- <command> [args...]"
-}
-
-func attachCommand(args []string) int {
-	fs := flag.NewFlagSet("attach", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	label := fs.String("label", "", "name shown in the remote status badge")
-	sessID := fs.String("session", "", "local session id to attach to")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: axon attach [--session <id> | <id>]")
-		fmt.Fprintln(os.Stderr, "       axon attach [--label <name>] -- <command> [args...]")
-		fmt.Fprintln(os.Stderr, "  Attach the local terminal interface to a local session host or an `axon rpc` process.")
-		fs.PrintDefaults()
-	}
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	argv := fs.Args()
-	if *sessID != "" || (len(argv) == 1 && !slices.Contains(args, "--")) {
-		id := *sessID
-		if id == "" {
-			id = argv[0]
-		}
-		cwd, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "axon: attach:", err)
-			return 1
-		}
-		return runTerminal(sessionTarget{dir: cwd, resume: id})
-	}
-	if len(argv) == 0 {
-		fs.Usage()
-		return 2
-	}
-	name := strings.TrimSpace(*label)
-	if name == "" {
-		name = attachLabel(argv)
-	}
-	return runTerminal(sessionTarget{command: argv, label: name})
-}
 
 func (a *attachUI) seedHelloState(st terminalapi.StateResult) {
 	a.setHostedAgents(st.Agents)
@@ -84,27 +39,6 @@ func (a *attachUI) seedHelloState(st terminalapi.StateResult) {
 		q := st.PendingQuestions[0]
 		a.openQuestion(&q)
 	}
-}
-
-func attachLabel(argv []string) string {
-	base := filepath.Base(argv[0])
-	if base == "ssh" {
-		skipNext := false
-		for _, arg := range argv[1:] {
-			if skipNext {
-				skipNext = false
-				continue
-			}
-			if strings.HasPrefix(arg, "-") {
-				if len(arg) == 2 && strings.ContainsRune("BbcDEeFIiJLlmOopQRSWw", rune(arg[1])) {
-					skipNext = true
-				}
-				continue
-			}
-			return arg
-		}
-	}
-	return base
 }
 
 type attachRPCResult struct {
@@ -134,13 +68,11 @@ type attachUI struct {
 	userSeq       int              // 1 + the line of the last user message not yet tied to the log
 	gitStatus
 	buildLabel  string
-	hasUpdate   bool // a newer release exists; the start header shows a badge
 	term        *tui.Terminal
 	screen      *tui.Screen
 	editor      *tui.Editor
 	md          *tui.Markdown
 	width       int
-	label       string
 	client      terminalSession
 	openSession sessionOpener
 	state       terminalapi.StateResult
@@ -222,29 +154,18 @@ type attachUI struct {
 	clipResults   chan clipResult
 	clipBusy      bool
 	attachHint    string
-	localHost     bool
 	localSettings config.Settings
 	switchTo      *hostedSwitch
 	nextUI        *attachUI
-	clientID      string
 	footerSeq     int
-	clients       []terminalapi.ClientInfo
-	detachedMsg   string
-
-	owned      sessionHost // the runtime this process hosts, if it does
-	stopOwned  bool        // leaving stops the owned runtime instead of releasing it
-	quitArmed  bool        // a quit was asked to confirm stopping work or other clients
-	terminated bool        // SIGTERM: stop every runtime this process hosts
-	detaching  bool        // /detach waits for the owned runtime's work
 }
 
-func newAttachUI(t *tui.Terminal, st config.Settings, label string) *attachUI {
+func newAttachUI(t *tui.Terminal, st config.Settings) *attachUI {
 	a := &attachUI{
 		term:         t,
 		screen:       tui.NewScreen(t),
 		editor:       tui.NewEditor(nil),
 		width:        t.Width(),
-		label:        label,
 		header:       st.Header == nil || *st.Header,
 		nerd:         st.Icons == "nerd",
 		showThinking: st.ShowThinking == nil || *st.ShowThinking,
@@ -321,14 +242,11 @@ func (a *attachUI) applyBackground(k tui.Key) bool {
 }
 
 func (a *attachUI) loop(keys <-chan tui.Key, sigs <-chan os.Signal) int { //nolint:gocognit // legacy state machine kept intact
-	if a.localHost {
-		a.startHostedKeys()
-		a.refreshHostedRuntime()
-
-		defer a.stopHostedKeys()
-		defer a.closeHostedBtw()
-		defer a.resetHostedFiles()
-	}
+	a.startHostedKeys()
+	a.refreshHostedRuntime()
+	defer a.stopHostedKeys()
+	defer a.closeHostedBtw()
+	defer a.resetHostedFiles()
 	a.refreshGit()
 	a.refreshFooter()
 	defer func() {
@@ -345,23 +263,13 @@ func (a *attachUI) loop(keys <-chan tui.Key, sigs <-chan os.Signal) int { //noli
 	a.loadModelCatalog(false)
 	a.loadHistoryTail()
 
-	var updates <-chan bool
-	if a.header && a.screen.Start() && a.localHost {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		result := make(chan bool, 1)
-		updates = result
-		go func() { defer cancel(); result <- checkUpdate(ctx) }()
-	}
 	defer a.closeRestart()
 	notes := a.client.Notifications()
 	// Startup and streaming both allocate temporary rendering and RPC buffers.
-	// A hub in this process already releases the shared heap.
-	clientOnly := !a.inProcess()
-	releasePending := clientOnly
+	releasePending := true
 	for {
 		if a.running {
-			releasePending = clientOnly
+			releasePending = true
 		} else if releasePending && !a.histLoading && !a.modelCatalogBusy && len(notes) == 0 {
 			debug.FreeOSMemory()
 			releasePending = false
@@ -390,21 +298,16 @@ func (a *attachUI) loop(keys <-chan tui.Key, sigs <-chan os.Signal) int { //noli
 			a.finishHostedExternal(r)
 		case k, ok := <-keys:
 			if !ok {
-				// The terminal is gone; a runtime of this process outlives it.
 				return 0
 			}
 			a.key(k)
 		case n, ok := <-notes:
 			if !ok {
 				notes = nil
-				if a.rejoinOwned() {
-					continue
-				}
 				a.handleDisconnect()
 				return 0
 			}
 			a.notify(n)
-			a.detachIfSettled()
 		case r := <-a.rpcResults:
 			if r.err != nil {
 				a.notice(tui.StyleError, r.err.Error())
@@ -450,17 +353,12 @@ func (a *attachUI) loop(keys <-chan tui.Key, sigs <-chan os.Signal) int { //noli
 				a.drawStatus()
 			}
 		case <-a.term.Resized():
-			if a.localHost {
-				a.hostedSelection(tui.Key{}, &a.hostedPress)
-			}
+			a.hostedSelection(tui.Key{}, &a.hostedPress)
 			a.width = a.term.Width()
 			a.md.SetWidth(a.mdWidth())
 			a.screen.DropHistoryPages()
 			a.drawAll()
 			a.screen.Invalidate()
-		case a.hasUpdate = <-updates:
-			updates = nil
-			a.drawAll()
 		case <-a.continued:
 			a.reportResume(true)
 		case sig := <-sigs:
@@ -472,9 +370,6 @@ func (a *attachUI) loop(keys <-chan tui.Key, sigs <-chan os.Signal) int { //noli
 			} else {
 				a.signalQuit = true
 				a.quitting = true
-				// A lost terminal (SIGHUP) releases the session; SIGTERM stops it.
-				a.terminated = sig == syscall.SIGTERM
-				a.stopOwned = a.terminated
 			}
 		}
 		if a.quitting {
@@ -491,9 +386,9 @@ func (a *attachUI) handleDisconnect() {
 	a.flushTools()
 	a.term.Close()
 	if err := a.client.Err(); err != nil && !errors.Is(err, io.EOF) {
-		fmt.Fprintln(os.Stderr, "axon: remote disconnected:", err)
+		fmt.Fprintln(os.Stderr, "axon: lost the Callosum session:", err)
 	} else {
-		fmt.Fprintln(os.Stderr, "axon: remote session closed.")
+		fmt.Fprintln(os.Stderr, "axon: the Callosum session closed.")
 	}
 }
 
@@ -574,10 +469,6 @@ func (a *attachUI) notify(n terminalapi.Notification) { //nolint:gocognit // coh
 			a.closeQuestion()
 			a.drawAll()
 		}
-	case "clients_changed":
-		a.clients = n.Clients
-		a.drawPrompt()
-		a.drawStatus()
 	case "runtime_changed":
 		previous := a.state
 		a.applyRuntime(n.Runtime)
@@ -594,9 +485,10 @@ func (a *attachUI) notify(n terminalapi.Notification) { //nolint:gocognit // coh
 		if sc := n.StateChanged; sc != nil {
 			a.state.Model = sc.Model
 			a.state.Thinking = sc.Thinking
-			a.state.Levels = sc.Levels
-			if a.target.callosum {
-				a.state.Levels = a.modelDetails[sc.Model].Levels
+			a.state.Levels = a.modelDetails[sc.Model].Levels
+			if sc.SessionID != "" && sc.SessionID != a.state.SessionID {
+				a.state.SessionID = sc.SessionID
+				a.reportResume(false)
 			}
 			a.state.ReadOnly = sc.ReadOnly
 			if sc.Cwd != "" && sc.Cwd != a.state.Cwd {
@@ -613,16 +505,6 @@ func (a *attachUI) notify(n terminalapi.Notification) { //nolint:gocognit // coh
 			a.drawPrompt()
 			a.drawStatus()
 		}
-	case "detached":
-		if n.Detached != nil && n.Detached.Reason == "takeover" {
-			a.detachedMsg = "session taken over by another client."
-			if a.owned != nil {
-				a.detachedMsg = "session taken over by another client; this process still hosts it."
-			}
-		} else {
-			a.detachedMsg = "detached from session."
-		}
-		a.quitting = true
 	case "event":
 		if n.Source == "root" && n.Event != nil {
 			a.event(*n.Event)
@@ -721,7 +603,7 @@ func (a *attachUI) key(k tui.Key) { //nolint:gocognit // legacy state machine ke
 	if a.restartKey(k) {
 		return
 	}
-	if a.localHost && a.hostedExternalActive() {
+	if a.hostedExternalActive() {
 		// Cooked terminal signals such as Ctrl+C belong to the child.
 		return
 	}
@@ -737,7 +619,7 @@ func (a *attachUI) key(k tui.Key) { //nolint:gocognit // legacy state machine ke
 		return
 	}
 	a.outcome = tui.Status{}
-	if a.localHost && a.hostedSelection(k, &a.hostedPress) {
+	if a.hostedSelection(k, &a.hostedPress) {
 		return
 	}
 	if k.Click != nil {
@@ -841,16 +723,13 @@ func (a *attachUI) key(k tui.Key) { //nolint:gocognit // legacy state machine ke
 		return
 	}
 	draft := a.editor.Text() != "" || a.editor.HasAttachments()
-	if k.Name == "ctrl+e" && !k.Alt && (!draft || !a.localHost && !a.target.callosum) {
-		if a.localHost {
-			a.loadHostedRunOn(false)
-			a.drawAll()
-		} else if a.quitting = a.confirmUnsent(); !a.quitting {
+	if k.Name == "ctrl+e" && !k.Alt && !draft {
+		if a.quitting = a.confirmUnsent(); !a.quitting {
 			a.drawAll()
 		}
 		return
 	}
-	if a.localHost && k.Name == "ctrl+g" && !k.Alt {
+	if k.Name == "ctrl+g" && !k.Alt {
 		a.openHostedEditor()
 		a.drawAll()
 		return
@@ -1000,32 +879,25 @@ func (a *attachUI) questionKey(k tui.Key) {
 	a.drawAll()
 }
 
-const remoteQueueImageNotice = "Images can't be sent while steering or queuing a follow-up in a remote session. Send them after the reply finishes, or remove them."
-
 const callosumSteerImageNotice = "Callosum corrections take text only. Press Alt+Enter to send this with its images after the run, or remove them."
 
 func (a *attachUI) submit(text string, mode submitMode) {
 	images := a.editor.TakeAttachments()
 	trimmed := strings.TrimSpace(text)
 	if trimmed != "/quit" {
-		a.quitArmed = false
-		a.unsentArmed = a.unsentArmed && trimmed == "/detach"
+		a.unsentArmed = a.unsentArmed && (trimmed == "/detach" || trimmed == "/restart")
 	}
 	if strings.HasPrefix(trimmed, "/") && a.command(trimmed) {
 		return
 	}
 	queued := mode != modeSend && a.opID != ""
 	q := core.QueuedMessage{Text: text, Display: text, DisplayImages: images, FollowUp: mode == modeFollowUp}
-	if a.target.callosum && mode != modeSend && a.holdCallosumInput(q) {
+	if mode != modeSend && a.holdCallosumInput(q) {
 		return
 	}
-	if queued && !a.localHost && len(images) > 0 {
+	if queued && len(images) > 0 {
 		a.restoreQueueDraft([]core.QueuedMessage{q})
-		notice := remoteQueueImageNotice
-		if a.target.callosum {
-			notice = callosumSteerImageNotice
-		}
-		a.notice(tui.StyleDim, notice)
+		a.notice(tui.StyleDim, callosumSteerImageNotice)
 		return
 	}
 	if queued {
@@ -1038,17 +910,11 @@ func (a *attachUI) submit(text string, mode submitMode) {
 func (a *attachUI) sendPrompt(q core.QueuedMessage) {
 	a.task, _, _ = strings.Cut(strings.TrimSpace(q.Text), "\n")
 	a.commitUser(q)
-	if a.target.callosum {
-		a.promptCallosum(q)
-		return
-	}
-	a.doRPC(func(ctx context.Context) (func(), error) {
-		return nil, a.client.Prompt(ctx, q.Text, q.DisplayImages)
-	})
+	a.promptCallosum(q)
 }
 
 func (a *attachUI) openModelPicker() {
-	if (a.localHost || a.target.callosum) && !a.modelCatalogAvailable() {
+	if !a.modelCatalogAvailable() {
 		return
 	}
 	if len(a.models) == 0 {
@@ -1082,32 +948,11 @@ func (a *attachUI) cycleModel() {
 		a.unsupported("Switching models")
 		return
 	}
-	models := a.models
-	if a.localHost {
-		if !a.modelCatalogAvailable() {
-			return
-		}
-		models = a.scopedModels
-		if len(models) < 2 {
-			a.notice(tui.StyleDim, "Select at least two models with /scoped to switch with Ctrl+P.")
-			return
-		}
-	}
-	if len(models) < 2 {
+	if len(a.models) < 2 {
 		return
 	}
-	next := (slices.Index(models, a.state.Model) + 1) % len(models)
-	if !a.localHost {
-		a.changeModel(models[next:next+1], false)
-		return
-	}
-	var candidates []string
-	for _, ref := range slices.Concat(models[next:], models[:next]) {
-		if ref != a.state.Model {
-			candidates = append(candidates, ref)
-		}
-	}
-	a.changeModel(candidates, false)
+	next := (slices.Index(a.models, a.state.Model) + 1) % len(a.models)
+	a.changeModel(a.models[next:next+1], false)
 }
 
 func (a *attachUI) cycleThinking() {
@@ -1236,58 +1081,6 @@ func (a *attachUI) drawPrompt() {
 	a.screen.SetHint(left, right)
 }
 
-// remoteHint formats the attach badge, stepping down when width is narrow.
-func (a *attachUI) remoteHint(width int) string { //nolint:gocognit // cohesive function with ordered branches sharing local state; extracting helpers would add indirection without reducing logic
-	if width <= 0 {
-		return ""
-	}
-	if a.localHost {
-		var peers []string
-		for _, c := range a.clients {
-			if c.ID == a.clientID {
-				continue
-			}
-			name := c.Label
-			if name == "" {
-				name = c.Kind
-			}
-			if name == "" {
-				name = "client"
-			}
-			peers = append(peers, name)
-		}
-		if len(peers) == 0 {
-			return ""
-		}
-		text := tui.StyleWarn + "Synced: " + strings.Join(peers, ", ") + tui.StyleFgOff
-		if tui.TextWidth(text) <= width {
-			return text
-		}
-		return tui.Truncate(text, width)
-	}
-	if a.target.callosum {
-		const name = "Callosum"
-		if a.running {
-			if h := runHint(width-tui.TextWidth(name+" · "), len(a.localNext)+len(a.queueDraft) > 0); h != "" {
-				return name + tui.StyleDim + " · " + h + tui.StyleDimOff
-			}
-		}
-		return tui.Truncate(name, width)
-	}
-	target := "Remote"
-	if name := cleanLine(a.label); name != "" {
-		target += " (" + name + ")"
-	}
-	colored := tui.StyleWarn + target + tui.StyleFgOff
-	short := tui.StyleWarn + "Remote" + tui.StyleFgOff
-	for _, hint := range []string{tui.StyleDim + "Run on: " + tui.StyleDimOff + colored, colored, short} {
-		if tui.TextWidth(hint) <= width {
-			return hint
-		}
-	}
-	return tui.Truncate(short, width)
-}
-
 func (a *attachUI) drawStatus() {
 	a.term.ReportStatus(a.programStatus())
 	_, w := tui.StatusSpan(a.width, a.screen.Start())
@@ -1295,7 +1088,7 @@ func (a *attachUI) drawStatus() {
 }
 
 func (a *attachUI) refreshGit() {
-	if !a.localCheckout() || a.state.Cwd == "" || !slices.Contains(a.segments, "git") {
+	if a.state.Cwd == "" || !slices.Contains(a.segments, "git") {
 		return
 	}
 	a.git = gitBranch(a.state.Cwd)
@@ -1304,19 +1097,13 @@ func (a *attachUI) refreshGit() {
 
 func (a *attachUI) statusLine(width int) string {
 	s := a.state
-	cwd := s.Cwd
-	if a.localCheckout() {
-		cwd = tildePath(cwd)
+	cwd := tildePath(s.Cwd)
+	mcp := ""
+	if s.MCPEnabled > 0 {
+		mcp = fmt.Sprintf("mcp %d", s.MCPEnabled)
 	}
-	window, hasContext, mcp := s.ContextWindow, s.ContextWindow > 0 || s.ContextTokens > 0, mcpSegmentText(s.MCPConnected, s.MCPEnabled)
-	if a.target.callosum {
-		window, hasContext, mcp = a.modelWindow(s.Model), s.ContextTokens > 0, ""
-		if s.MCPEnabled > 0 {
-			mcp = fmt.Sprintf("mcp %d", s.MCPEnabled)
-		}
-	}
-	f := footer{callosum: a.target.callosum, cwd: cwd, sessionCwd: s.SessionCwd, model: s.Model, thinking: s.Thinking, git: &a.gitStatus, nerd: a.nerd,
-		used: s.ContextTokens, window: window, hasContext: hasContext,
+	f := footer{cwd: cwd, sessionCwd: s.SessionCwd, model: s.Model, thinking: s.Thinking, git: &a.gitStatus, nerd: a.nerd,
+		used: s.ContextTokens, window: a.modelWindow(s.Model), hasContext: s.ContextTokens > 0,
 		mcp: mcp, jobs: s.RunningJobs, subagents: a.hostedAgentCount(), usage: s.Usage, failing: s.ChecksFailing, readOnly: s.ReadOnly,
 		retry: a.retry, running: a.running, start: a.runStart}
 	return f.line(a.segments, width)

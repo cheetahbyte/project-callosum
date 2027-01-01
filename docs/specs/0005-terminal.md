@@ -1,6 +1,6 @@
 # 0005 — Terminal client
 
-> Only the one-shot CLI is shipped. Interactive sessions and workspace switching below are historical.
+> See [Axon cutover](#axon-cutover--accepted) for the current terminal contract. Earlier interactive sessions and workspace switching below are historical.
 
 One-shot CLI command, interactive terminal session, and workspace switching (`/cd`, `/pwd`).
 
@@ -166,3 +166,7 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 - Busy and steering: `TestSwitchWaitsWhileBusyAndKeepsSteering`. Invalid path given back: `TestFailedSwitchGivesThePathBack`. Unusable start: `TestSessionRefusesUnusableStartingWorkspace`.
 - Through `callosum --interactive`: `TestInteractiveWorkspaceSwitch` (`cmd/callosum/session_test.go`). The turn is saved in the new checkout and not the original.
 - Controlled mutations each failed the suite: removing the conversation reset, the stale-directory refusal of turns (editor and piped) or of inspections, the identity check in `Scope.Check` or `Scope.Switch`, or adding a tool flag to turns.
+
+## Axon cutover — Accepted
+
+`axon` opens the Callosum terminal in the current workspace. `--callosum` remains an alias. Resume uses Callosum history only. If the host cannot start, explain the failure rather than falling back to another engine. Keep normal editing, progress, cancellation and detach behavior. Native session files, RPC hosting and standalone execution stay with the separate legacy binary. Test ordinary and explicit invocation, resume and a missing runtime. Homebrew users can install the runtime alone or install Axon with its runtime from the same tap.

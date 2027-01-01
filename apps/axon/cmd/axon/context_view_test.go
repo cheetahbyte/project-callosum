@@ -4,11 +4,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cheetahbyte/axon/internal/compact"
+	"github.com/cheetahbyte/axon/internal/terminalapi"
 )
 
 func TestBarCells(t *testing.T) {
-	cats := []compact.Category{
+	cats := []terminalapi.ContextCategory{
 		{Name: "System prompt", Tokens: 3000},
 		{Name: "Tools", Tokens: 50}, // under half a percent still shows
 		{Name: "Summary"},
@@ -20,7 +20,7 @@ func TestBarCells(t *testing.T) {
 		t.Errorf("cells = %v, want %v", got, want)
 	}
 	// Rounding up the small ones cannot push Free space below zero.
-	full := []compact.Category{{Name: "Tools", Tokens: 1}, {Name: "Tool results", Tokens: 100}, {Name: freeSpace}}
+	full := []terminalapi.ContextCategory{{Name: "Tools", Tokens: 1}, {Name: "Tool results", Tokens: 100}, {Name: freeSpace}}
 	if got := barCells(full, 100, 100); got[2] != 0 || got[0]+got[1] != 101 {
 		t.Errorf("full window cells = %v", got)
 	}

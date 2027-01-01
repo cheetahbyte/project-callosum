@@ -8,7 +8,7 @@ import (
 )
 
 func attachWithTaskPanel() *attachUI {
-	a := &attachUI{term: &tui.Terminal{}, localHost: true, editor: tui.NewEditor(nil), screen: tui.NewScreen(nil), md: tui.NewMarkdown(80), width: 80}
+	a := &attachUI{term: &tui.Terminal{}, editor: tui.NewEditor(nil), screen: tui.NewScreen(nil), md: tui.NewMarkdown(80), width: 80}
 	a.tasks = &hostedTaskPanel{Tasks: tui.NewTasks()}
 	a.tasks.Update([]tui.TaskRow{{ID: "bg-1", State: tui.TaskRunning}, {ID: "bg-2", State: tui.TaskDone}})
 	return a

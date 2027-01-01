@@ -79,7 +79,7 @@ func (a *attachUI) editHostedQueue() bool {
 	if a.opID == "" || len(a.queued) == 0 {
 		return false
 	}
-	if a.target.callosum {
+	if !offers[queueControls](a.client) {
 		a.notice(tui.StyleDim, "Corrections already sent to Callosum cannot be taken back.")
 		a.drawAll()
 		return true
@@ -96,11 +96,7 @@ func (a *attachUI) editHostedQueue() bool {
 		a.drawAll()
 		return true
 	}
-	queue, ok := capability[queueControls](a, "Editing the queue")
-	if !ok {
-		a.drawAll()
-		return true
-	}
+	queue, _ := a.client.(queueControls)
 	a.queueBusy = true
 	op := a.opID
 	done := func(ids []int64, texts []string, err error) {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -9,15 +8,6 @@ import (
 	"github.com/cheetahbyte/axon/internal/core"
 	"github.com/cheetahbyte/axon/internal/tui"
 )
-
-// agentActivity writes a tool call as the transcript's header does.
-func agentActivity(name string, args json.RawMessage) string {
-	disp := toolDisplayName(name)
-	if arg := cleanLine(mainArgument(name, args)); arg != "" {
-		return disp + "(" + arg + ")"
-	}
-	return disp
-}
 
 // agentRows lists only live agents, waiting questions first, then oldest first.
 func agentRows(infos []agentinfo.Info, now time.Time) []tui.AgentRow {
