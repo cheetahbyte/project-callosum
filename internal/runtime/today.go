@@ -107,7 +107,7 @@ func (rt *Runtime) ReadToday(ctx context.Context) (TodayView, error) {
 		view.addOutcome(r, r.EndedAt)
 	}
 	view.sort()
-	view.nameProjects(ctx, today)
+	view.nameProjects(ctx, store, today)
 	return view, ctx.Err()
 }
 
@@ -156,7 +156,7 @@ func (v *TodayView) sort() {
 	v.Outcomes = v.Outcomes[:min(len(v.Outcomes), maxTodayOutcomes)]
 }
 
-func (v *TodayView) nameProjects(ctx context.Context, today history.Today) {
+func (v *TodayView) nameProjects(ctx context.Context, store *history.Store, today history.Today) {
 	mainChats := map[string]bool{}
 	note := func(r history.TodayRun) {
 		if r.MainChat {
@@ -186,7 +186,7 @@ func (v *TodayView) nameProjects(ctx context.Context, today history.Today) {
 	for i := range v.Outcomes {
 		add(&v.Outcomes[i].TodayItem)
 	}
-	names := projectNames(ctx, threads)
+	names := projectNames(ctx, store, threads)
 	for _, item := range unnamed {
 		item.Project = names[item.Workspace]
 	}
