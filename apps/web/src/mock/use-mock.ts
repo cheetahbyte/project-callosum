@@ -150,7 +150,7 @@ export function useMock() {
     setLastSeen(current => (current ? undefined : latest.current))
   }, [])
 
-  const create = useCallback((text: string, projectId?: string) => {
+  const create = useCallback((text: string, projectId?: string, _worktree?: boolean) => {
     const id = crypto.randomUUID()
     const title = text.split('\n')[0]!.slice(0, 48)
     const chat: Chat = { id, title, kind: projectId ? 'coding' : 'plain', projectId, status: 'idle', queue: [], blocks: [] }

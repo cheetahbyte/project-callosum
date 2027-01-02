@@ -162,9 +162,9 @@ export function useLive(): Store {
       const option = question.options.find(item => item.label === text)
       void act(id, '', `/questions/${question.id}/answer`, option ? { option_id: option.id } : { custom: text })
     },
-    create: (text, projectId) => {
+    create: (text, projectId, worktree) => {
       if (!projectId) return
-      void act('new', text, '/start', { request_id: crypto.randomUUID(), project_id: projectId, prompt: text }, async reply => {
+      void act('new', text, '/start', { request_id: crypto.randomUUID(), project_id: projectId, prompt: text, worktree: !!worktree }, async reply => {
         const run = started(reply)
         setAccepted(run.run_id)
         await client.prefetchQuery({ queryKey: ['thread', run.conversation_id], queryFn: ({ signal }) => getThread(run.conversation_id, signal) })

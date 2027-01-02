@@ -43,7 +43,7 @@ export type Assistant = {
   memory: string[]
 }
 
-export type Project = { id: string; name: string; detail?: string }
+export type Project = { id: string; name: string; detail?: string; worktrees?: boolean }
 
 export const assistants: Assistant[] = [
   {
@@ -71,7 +71,7 @@ export const assistants: Assistant[] = [
 ]
 
 export const projects: Project[] = [
-  { id: 'callosum', name: 'project-callosum' },
+  { id: 'callosum', name: 'project-callosum', worktrees: true },
   { id: 'homelab', name: 'homelab' },
 ]
 

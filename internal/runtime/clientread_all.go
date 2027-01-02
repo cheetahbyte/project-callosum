@@ -112,7 +112,11 @@ func labelProject(ctx context.Context, store *history.Store, dir string) project
 	managed := filepath.Base(filepath.Dir(dir)) == workspacesDir
 	p, err := store.WorkspaceProject(ctx, dir)
 	if err == nil && !managed {
-		return projectLabel{id: p.ID, name: p.Name, root: dir}
+		root := workspace.ProjectRoot(ctx, dir)
+		if at, rootErr := store.WorkspaceProject(ctx, root); rootErr != nil || at.ID != p.ID {
+			root = dir
+		}
+		return projectLabel{id: p.ID, name: p.Name, root: root}
 	}
 	root := dir
 	if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
