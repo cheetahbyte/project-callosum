@@ -84,18 +84,21 @@ type SteerResponse struct {
 }
 
 type HostInfo struct {
-	ManualRestart bool      `json:"manual_restart,omitempty"`
-	Version       string    `json:"version,omitempty"`
-	Revision      string    `json:"revision,omitempty"`
-	UpdatePending bool      `json:"update_pending,omitempty"`
-	InstanceID    string    `json:"instance_id"`
-	PID           int       `json:"pid"`
-	StartedAt     time.Time `json:"started_at"`
-	Durable       bool      `json:"durable"`
-	Workspace     string    `json:"workspace,omitempty"`
-	Attachments   bool      `json:"attachments,omitempty"`
-	Skills        bool      `json:"skills,omitempty"`
-	Questions     bool      `json:"questions,omitempty"`
+	ManualRestart   bool      `json:"manual_restart,omitempty"`
+	Version         string    `json:"version,omitempty"`
+	Revision        string    `json:"revision,omitempty"`
+	LatestVersion   string    `json:"latest_version,omitempty"`
+	ReleaseURL      string    `json:"release_url,omitempty"`
+	UpdateAvailable bool      `json:"update_available,omitempty"`
+	UpdatePending   bool      `json:"update_pending,omitempty"`
+	InstanceID      string    `json:"instance_id"`
+	PID             int       `json:"pid"`
+	StartedAt       time.Time `json:"started_at"`
+	Durable         bool      `json:"durable"`
+	Workspace       string    `json:"workspace,omitempty"`
+	Attachments     bool      `json:"attachments,omitempty"`
+	Skills          bool      `json:"skills,omitempty"`
+	Questions       bool      `json:"questions,omitempty"`
 	// MCPDefinitions reports a host that takes MCP definitions with a URL or
 	// a command that is not an absolute path.
 	MCPDefinitions bool `json:"mcp_definitions,omitempty"`

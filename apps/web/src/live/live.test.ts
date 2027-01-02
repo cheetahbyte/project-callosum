@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { applyFrame, Assistants, Frame, messagePost, post, Refused, unclear, Thread, Threads, type Run } from './api'
+import { applyFrame, Assistants, Frame, Info, messagePost, post, Refused, unclear, Thread, Threads, type Run } from './api'
 import { assistantChats, toAssistants, toBlocks, toProjects, toQuestion } from './convert'
 
 const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
@@ -49,6 +49,20 @@ test('tells a refused message from an unclear one', async () => {
 
 test('refuses a version it does not know', () => {
   assert.throws(() => Threads.assert({ version: 2, threads: [] }))
+})
+
+test('reads installed version and update flags from /api/info', () => {
+  const info = Info.assert({
+    version: '0.3.1',
+    latest_version: '0.4.0',
+    release_url: 'https://github.com/cheetahbyte/project-callosum/releases/tag/v0.4.0',
+    update_available: true,
+    update_pending: false,
+  })
+  assert.equal(info.version, '0.3.1')
+  assert.equal(info.latest_version, '0.4.0')
+  assert.equal(info.update_available, true)
+  assert.equal(info.update_pending, false)
 })
 
 test('splits an answer by bytes and keeps what happened in order', () => {

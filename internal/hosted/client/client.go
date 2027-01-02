@@ -46,6 +46,13 @@ func (c *Client) AgentTurn(ctx context.Context, req wire.AgentTurnRequest) (wire
 	return c.Submit(ctx, "/v1/project-agent-turns", req)
 }
 
+func (c *Client) Restart(ctx context.Context) error {
+	var resp struct {
+		Restarting bool `json:"restarting"`
+	}
+	return c.Call(ctx, http.MethodPost, "/v1/restart", nil, &resp)
+}
+
 func (c *Client) Models(ctx context.Context) (runtime.ModelCatalog, error) {
 	var catalog runtime.ModelCatalog
 	err := c.Call(ctx, http.MethodGet, "/v1/models", nil, &catalog)

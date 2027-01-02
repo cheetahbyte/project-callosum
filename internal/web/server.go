@@ -11,6 +11,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	callosum "github.com/cheetahbyte/project-callosum"
+	"github.com/cheetahbyte/project-callosum/internal/update"
 )
 
 const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -23,17 +26,25 @@ type Server struct {
 }
 
 type Info struct {
-	PID     int       `json:"pid"`
-	DataDir string    `json:"data_dir"`
-	Started time.Time `json:"started"`
+	Version         string    `json:"version"`
+	Revision        string    `json:"revision,omitempty"`
+	LatestVersion   string    `json:"latest_version,omitempty"`
+	ReleaseURL      string    `json:"release_url,omitempty"`
+	UpdateAvailable bool      `json:"update_available,omitempty"`
+	UpdatePending   bool      `json:"update_pending,omitempty"`
+	PID             int       `json:"pid"`
+	DataDir         string    `json:"data_dir"`
+	Started         time.Time `json:"started"`
 }
 
 type Options struct {
-	Address string
-	DataDir string
-	Page    string
-	Source  Source
-	Launch  Launch
+	Address       string
+	DataDir       string
+	Page          string
+	Source        Source
+	Launch        Launch
+	UpdateChecker *update.Checker
+	OnRestart     func()
 }
 
 func Listen(ctx context.Context, opts Options) (*Server, error) {
@@ -53,7 +64,9 @@ func Listen(ctx context.Context, opts Options) (*Server, error) {
 	origin := "http://" + authority
 	a := adapter{
 		source: opts.Source, authority: authority, origin: origin,
-		info: Info{PID: os.Getpid(), DataDir: opts.DataDir, Started: time.Now()},
+		info:      Info{Version: callosum.Version(), Revision: callosum.Revision(), PID: os.Getpid(), DataDir: opts.DataDir, Started: time.Now()},
+		updates:   opts.UpdateChecker,
+		onRestart: opts.OnRestart,
 	}
 	if opts.Page != "" {
 		a.page = http.FileServer(http.Dir(opts.Page))
@@ -84,6 +97,8 @@ type adapter struct {
 	source            Source
 	authority, origin string
 	info              Info
+	updates           *update.Checker
+	onRestart         func()
 	page              http.Handler
 }
 

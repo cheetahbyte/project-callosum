@@ -12,6 +12,7 @@ import (
 	goruntime "runtime"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/project-callosum/internal/update"
 )
 
 const hostCallTimeout = 30 * time.Second
@@ -207,7 +209,7 @@ func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig,
 		if !restart || ctx.Err() != nil {
 			return code
 		}
-		if image.replaced() {
+		if image != nil && (image.replaced() || restart) {
 			if err := syscall.Exec(image.path, os.Args, os.Environ()); err != nil { //nolint:gosec // G204: re-exec the checked installation with this process's original arguments.
 				_, _ = fmt.Fprintln(errOut, "callosum: could not activate the installed runtime, resuming this build:", err)
 				image.changed = false
@@ -219,7 +221,15 @@ func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig,
 func runHost(ctx context.Context, rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer, image *installedRuntime) (bool, int) {
 	ctx, cancelHost := context.WithCancel(ctx)
 	defer cancelHost()
-	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dataDir(), Remote: remoteCfg})
+	dir := dataDir()
+	checker := update.New(update.Options{DataDir: dir})
+	defer checker.Close()
+	var requested atomic.Bool
+	onRestart := func() {
+		requested.Store(true)
+		cancelHost()
+	}
+	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dir, Remote: remoteCfg, UpdateChecker: checker, OnRestart: onRestart})
 	if err != nil {
 		if remoteCfg != nil {
 			_, _ = fmt.Fprintln(errOut, "callosum: cannot start remote-enabled host; check the socket, listen address, certificate/key and registry")
@@ -254,7 +264,7 @@ func runHost(ctx context.Context, rt *runtime.Runtime, path string, remoteCfg *h
 		return false, 1
 	}
 	_, _ = fmt.Fprintf(errOut, "host stopped instance=%s\n", info.InstanceID)
-	return restart, 0
+	return restart || requested.Load(), 0
 }
 
 type hostClient struct {
@@ -377,8 +387,18 @@ func (h hostClient) host() int {
 	if err != nil {
 		return h.refused(err, "", "")
 	}
-	_, _ = fmt.Fprintf(h.errOut, "host socket=%s workspace=%s pid=%d instance=%s started=%s durable=%t\n",
+	_, _ = fmt.Fprintf(h.errOut, "host socket=%s workspace=%s pid=%d instance=%s started=%s durable=%t",
 		h.path, info.Workspace, info.PID, info.InstanceID, info.StartedAt.Format(time.RFC3339), info.Durable)
+	if info.Version != "" {
+		_, _ = fmt.Fprintf(h.errOut, " version=%s", info.Version)
+	}
+	if info.UpdatePending {
+		_, _ = fmt.Fprint(h.errOut, " update_pending=true")
+	}
+	if info.UpdateAvailable && info.LatestVersion != "" {
+		_, _ = fmt.Fprintf(h.errOut, " update_available=%s", info.LatestVersion)
+	}
+	_, _ = fmt.Fprintln(h.errOut)
 	return 0
 }
 

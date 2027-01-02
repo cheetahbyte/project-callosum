@@ -113,7 +113,8 @@ func newCallosumSession(ctx context.Context, c *client.Client) *callosumSession 
 
 // hello resolves the conversation to resume and rejoins the run it still has.
 func (s *callosumSession) hello(ctx context.Context, target sessionTarget) (terminalapi.HelloResult, error) {
-	st := terminalapi.StateResult{Cwd: s.c.Host().Workspace, Model: target.model, Thinking: target.effort, ReadOnly: target.readOnly, RuntimeUpdates: true}
+	host := s.c.Host()
+	st := terminalapi.StateResult{Cwd: host.Workspace, Model: target.model, Thinking: target.effort, ReadOnly: target.readOnly, RuntimeUpdates: true, HostVersion: host.Version}
 	running := ""
 	if target.resume != "" {
 		id, err := resolveCallosumResume(ctx, s.c, target.dir, target.resume)
@@ -142,7 +143,20 @@ func (s *callosumSession) hello(ctx context.Context, target sessionTarget) (term
 	if running != "" {
 		s.followLocked(client.Snapshot{RunID: running}, false)
 	}
-	return terminalapi.HelloResult{State: s.state, Commands: commands}, nil
+	return terminalapi.HelloResult{State: s.state, Warnings: callosumUpdateWarnings(host), Commands: commands}, nil
+}
+
+func callosumUpdateWarnings(host client.HostInfo) []string {
+	if host.UpdatePending {
+		return []string{"A newer Callosum binary is installed on disk; the running host will restart when idle."}
+	}
+	if host.UpdateAvailable && host.LatestVersion != "" {
+		if host.Version != "" {
+			return []string{fmt.Sprintf("Callosum v%s is available (installed: v%s). Upgrade with: brew upgrade callosum", host.LatestVersion, host.Version)}
+		}
+		return []string{fmt.Sprintf("Callosum v%s is available. Upgrade with: brew upgrade callosum", host.LatestVersion)}
+	}
+	return nil
 }
 
 func callosumSkillCommands(dir string) []terminalapi.SlashCommand {

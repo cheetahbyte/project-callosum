@@ -35,7 +35,7 @@ var (
 	liveRun        = strings.Repeat("c", 32)
 )
 
-func serveHost(t *testing.T, handler http.HandlerFunc) *web.Server {
+func tempSocket(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "web-sock-") //nolint:usetesting // A Unix socket path on macOS is limited to 103 bytes.
 	if err != nil {
@@ -51,7 +51,12 @@ func serveHost(t *testing.T, handler http.HandlerFunc) *web.Server {
 	host := &http.Server{ReadHeaderTimeout: time.Second, ErrorLog: log.New(io.Discard, "", 0), Handler: handler}
 	t.Cleanup(func() { _ = host.Close() })
 	go func() { _ = host.Serve(ln) }()
-	c := client.New(path)
+	return path
+}
+
+func serveHost(t *testing.T, handler http.HandlerFunc) *web.Server {
+	t.Helper()
+	c := client.New(tempSocket(t, handler))
 	t.Cleanup(c.CloseIdleConnections)
 	srv, err := web.Listen(t.Context(), web.Options{Address: "127.0.0.1:0", Source: c})
 	if err != nil {

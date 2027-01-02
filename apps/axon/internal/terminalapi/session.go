@@ -28,7 +28,8 @@ type StateResult struct {
 	Agents           []HostedAgent   `json:"agents,omitempty"`
 	// RuntimeUpdates is true when the host pushes runtime_changed; an older
 	// host needs Agents and State to refresh that state.
-	RuntimeUpdates bool `json:"runtime_updates,omitempty"`
+	RuntimeUpdates bool   `json:"runtime_updates,omitempty"`
+	HostVersion    string `json:"host_version,omitempty"`
 }
 
 // RuntimeState is the runtime_changed notification payload: a hub session's
