@@ -7,17 +7,26 @@ import type { Chat, Project } from '@/mock/data'
 const Diff = lazy(() => import('@/components/diff'))
 
 export function ChangesView({ chat, project, onBack }: { chat: Chat; project?: Project; onBack: () => void }) {
-  const patches = [...new Set([
-    ...chat.blocks.filter(block => block.type === 'diff').map(block => block.patch),
-    ...(chat.subagents ?? []).flatMap(item => item.blocks.filter(block => block.type === 'diff').map(block => block.patch)),
-  ])]
-  const changedPaths = [...new Set((chat.subagents ?? []).flatMap(item => item.changedPaths ?? []))]
+  const patches = [
+    ...new Set([
+      ...chat.blocks.filter((block) => block.type === 'diff').map((block) => block.patch),
+      ...(chat.subagents ?? []).flatMap((item) =>
+        item.blocks.filter((block) => block.type === 'diff').map((block) => block.patch),
+      ),
+    ]),
+  ]
+  const changedPaths = [...new Set((chat.subagents ?? []).flatMap((item) => item.changedPaths ?? []))]
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-20 items-start gap-2 bg-linear-to-b from-background from-35% to-transparent p-3 *:pointer-events-auto">
         <SidebarTrigger className="size-8 rounded-full text-muted-foreground" />
-        <Button variant="ghost" size="sm" onClick={onBack} className="h-8 gap-1 rounded-full px-2.5 text-muted-foreground">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onBack}
+          className="h-8 gap-1 rounded-full px-2.5 text-muted-foreground"
+        >
           <ChevronRightIcon className="size-3.5 rotate-180" />
           <span className="max-w-44 truncate">{chat.title}</span>
         </Button>
@@ -40,8 +49,11 @@ export function ChangesView({ chat, project, onBack }: { chat: Chat; project?: P
         <div className="mx-auto w-full max-w-[960px] space-y-6 px-5 pt-20 pb-16">
           {changedPaths.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {changedPaths.map(path => (
-                <span key={path} className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground">
+              {changedPaths.map((path) => (
+                <span
+                  key={path}
+                  className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground"
+                >
                   <FileIcon className="size-3.5 shrink-0 opacity-70" />
                   <span>{path}</span>
                 </span>

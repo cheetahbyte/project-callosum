@@ -37,10 +37,7 @@ export function App() {
   const project = store.projects.find(item => item.id === chat?.projectId)
   const subagents = chat?.subagents ?? []
   const hasSubagents = subagents.length > 0 && !assistant && !showingChanges
-
-  useEffect(() => {
-    setSelectedSubagentId(null)
-  }, [chat?.id])
+  const activeSubagentId = selectedSubagentId && subagents.some(item => item.id === selectedSubagentId) ? selectedSubagentId : null
 
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
@@ -107,7 +104,7 @@ export function App() {
                         key={chat.id}
                         chat={chat}
                         store={store}
-                        selectedSubagentId={selectedSubagentId}
+                        selectedSubagentId={activeSubagentId}
                         onInspectSubagent={inspectSubagent}
                         aboveComposer={hasSubagents && !subagentsOpen ? (
                           <SubagentsDock
@@ -129,7 +126,7 @@ export function App() {
                 project={project}
                 chats={store.chats}
                 subagents={subagents}
-                selectedId={selectedSubagentId}
+                selectedId={activeSubagentId}
                 onSelect={setSelectedSubagentId}
                 onOpenChat={store.open}
                 onOpenChanges={() => store.open(`${chat.id}/changes`)}
@@ -167,7 +164,7 @@ export function App() {
               project={project}
               chats={store.chats}
               subagents={subagents}
-              selectedId={selectedSubagentId}
+              selectedId={activeSubagentId}
               onSelect={setSelectedSubagentId}
               onOpenChat={id => {
                 setSubagentsSheet(false)

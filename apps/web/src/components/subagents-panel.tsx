@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { BlockView } from '@/components/blocks'
-import { AlertCircleIcon, ArrowUpRightIcon, CheckIcon, ChevronRightIcon, ClockIcon, RobotIcon, StopIcon } from '@/components/icons'
+import {
+  AlertCircleIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  RobotIcon,
+  StopIcon,
+} from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
@@ -32,13 +40,15 @@ function subagentSummaryText(subagents: Subagent[]) {
     running > 0 ? `${running} running` : null,
     done > 0 ? `${done} done` : null,
     failed > 0 ? `${failed} failed` : null,
-  ].filter(Boolean).join(' · ')
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function orderTree(subagents: Subagent[]) {
   const byParent = new Map<string | undefined, Subagent[]>()
   for (const item of subagents) {
-    const key = item.parentId && subagents.some(other => other.id === item.parentId) ? item.parentId : undefined
+    const key = item.parentId && subagents.some((other) => other.id === item.parentId) ? item.parentId : undefined
     const list = byParent.get(key) ?? []
     list.push(item)
     byParent.set(key, list)
@@ -58,7 +68,12 @@ function StatusMark({ status, className }: { status: SubagentStatus; className?:
   if (status === 'running') return <Spinner className={cn('size-3.5 text-foreground', className)} />
   if (status === 'done') {
     return (
-      <span className={cn('grid size-3.5 shrink-0 place-items-center rounded-full bg-emerald-600/15 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-400', className)}>
+      <span
+        className={cn(
+          'grid size-3.5 shrink-0 place-items-center rounded-full bg-emerald-600/15 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-400',
+          className,
+        )}
+      >
         <CheckIcon className="size-2.5" />
       </span>
     )
@@ -69,7 +84,16 @@ function StatusMark({ status, className }: { status: SubagentStatus; className?:
 
 function GitBranchGlyph({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={cn('size-4', className)} aria-hidden="true">
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('size-4', className)}
+      aria-hidden="true"
+    >
       <circle cx="5" cy="3.5" r="1.5" />
       <circle cx="5" cy="12.5" r="1.5" />
       <circle cx="11.5" cy="6" r="1.5" />
@@ -80,13 +104,32 @@ function GitBranchGlyph({ className }: { className?: string }) {
 
 function ChatBubbleGlyph({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" className={cn('size-4', className)} aria-hidden="true">
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('size-4', className)}
+      aria-hidden="true"
+    >
       <path d="M3.2 12.6 4 10.3a4.8 4.8 0 1 1 2 1.8l-2.8.5Z" />
     </svg>
   )
 }
 
-function SubagentTranscript({ subagent, chat, chats, onOpen }: { subagent: Subagent; chat: Chat; chats: Chat[]; onOpen: (id: string) => void }) {
+function SubagentTranscript({
+  subagent,
+  chat,
+  chats,
+  onOpen,
+}: {
+  subagent: Subagent
+  chat: Chat
+  chats: Chat[]
+  onOpen: (id: string) => void
+}) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const syntheticChat: Chat = { ...chat, kind: 'coding', blocks: subagent.blocks }
   return (
@@ -104,7 +147,7 @@ function SubagentTranscript({ subagent, chat, chats, onOpen }: { subagent: Subag
             chat={syntheticChat}
             chats={chats}
             expanded={!!expanded[block.id]}
-            onExpand={open => setExpanded(all => ({ ...all, [block.id]: open }))}
+            onExpand={(open) => setExpanded((all) => ({ ...all, [block.id]: open }))}
             onOpen={onOpen}
           />
         ))}
@@ -113,7 +156,11 @@ function SubagentTranscript({ subagent, chat, chats, onOpen }: { subagent: Subag
         <div className="pt-2">
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">Changed files</p>
           <ul className="space-y-1 font-mono text-xs text-muted-foreground">
-            {subagent.changedPaths.map(path => <li key={path} className="truncate">{path}</li>)}
+            {subagent.changedPaths.map((path) => (
+              <li key={path} className="truncate">
+                {path}
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -133,19 +180,35 @@ type PanelProps = {
   className?: string
 }
 
-export function SubagentsPanel({ chat, project, chats, subagents, selectedId, onSelect, onOpenChat, onOpenChanges, className }: PanelProps) {
+export function SubagentsPanel({
+  chat,
+  project,
+  chats,
+  subagents,
+  selectedId,
+  onSelect,
+  onOpenChat,
+  onOpenChanges,
+  className,
+}: PanelProps) {
   const [sideChatId, setSideChatId] = useState<string | null>(null)
   const ordered = orderTree(subagents)
-  const activeIndex = selectedId ? ordered.findIndex(entry => entry.subagent.id === selectedId) : -1
+  const activeIndex = selectedId ? ordered.findIndex((entry) => entry.subagent.id === selectedId) : -1
   const selected = activeIndex >= 0 ? ordered[activeIndex]!.subagent : null
-  const activeSideChat = sideChatId ? chat.sideChats?.find(item => item.id === sideChatId) ?? null : null
+  const activeSideChat = sideChatId ? (chat.sideChats?.find((item) => item.id === sideChatId) ?? null) : null
 
   return (
     <aside aria-label="Summary" className={cn('flex h-full flex-col bg-background', className)}>
       <div className="flex h-14 shrink-0 items-center gap-2 pr-14 pl-5">
         {selected ? (
           <>
-            <Button variant="ghost" size="icon-sm" aria-label="Back to summary" onClick={() => onSelect(null)} className="-ml-2 rounded-full text-muted-foreground">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Back to summary"
+              onClick={() => onSelect(null)}
+              className="-ml-2 rounded-full text-muted-foreground"
+            >
               <ChevronRightIcon className="size-4 rotate-180" />
             </Button>
             <RobotIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -190,7 +253,10 @@ export function SubagentsPanel({ chat, project, chats, subagents, selectedId, on
             <span>·</span>
             <span>{selected.model}</span>
             <span>·</span>
-            <span className="inline-flex items-center gap-1"><ClockIcon className="size-3" />{selected.elapsed}</span>
+            <span className="inline-flex items-center gap-1">
+              <ClockIcon className="size-3" />
+              {selected.elapsed}
+            </span>
             <span>·</span>
             <span>{formatTokens(selected.tokens)} tok</span>
           </div>
@@ -229,11 +295,11 @@ export function SubagentsPanel({ chat, project, chats, subagents, selectedId, on
             <section>
               <h3 className="mb-2 text-[13px] font-medium text-muted-foreground">Side chats</h3>
               <div className="space-y-1">
-                {chat.sideChats.map(item => (
+                {chat.sideChats.map((item) => (
                   <div key={item.id}>
                     <button
                       type="button"
-                      onClick={() => setSideChatId(current => (current === item.id ? null : item.id))}
+                      onClick={() => setSideChatId((current) => (current === item.id ? null : item.id))}
                       className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[14px] transition-colors hover:bg-accent"
                     >
                       <ChatBubbleGlyph className="shrink-0 text-foreground/80" />
@@ -253,19 +319,21 @@ export function SubagentsPanel({ chat, project, chats, subagents, selectedId, on
             <div className="space-y-5">
               <SubagentGroup
                 label="Running"
-                roots={subagents.filter(item => !item.parentId && item.status === 'running')}
+                roots={subagents.filter((item) => !item.parentId && item.status === 'running')}
                 all={subagents}
                 onSelect={onSelect}
               />
               <SubagentGroup
                 label="Failed"
-                roots={subagents.filter(item => !item.parentId && (item.status === 'failed' || item.status === 'stopped'))}
+                roots={subagents.filter(
+                  (item) => !item.parentId && (item.status === 'failed' || item.status === 'stopped'),
+                )}
                 all={subagents}
                 onSelect={onSelect}
               />
               <SubagentGroup
                 label="Done"
-                roots={subagents.filter(item => !item.parentId && item.status === 'done')}
+                roots={subagents.filter((item) => !item.parentId && item.status === 'done')}
                 all={subagents}
                 compact
                 onSelect={onSelect}
@@ -299,14 +367,14 @@ function SubagentGroup({
         <span className="tabular-nums opacity-70">{roots.length}</span>
       </p>
       <ul className="space-y-0.5">
-        {roots.map(subagent => {
-          const children = all.filter(item => item.parentId === subagent.id)
+        {roots.map((subagent) => {
+          const children = all.filter((item) => item.parentId === subagent.id)
           return (
             <li key={subagent.id}>
               <SubagentRow subagent={subagent} compact={compact} onSelect={onSelect} />
               {children.length > 0 && (
                 <ul className="ml-2 space-y-0.5 border-l border-border/80 pl-3">
-                  {children.map(child => (
+                  {children.map((child) => (
                     <li key={child.id}>
                       <SubagentRow subagent={child} compact={child.status === 'done'} onSelect={onSelect} />
                     </li>
@@ -341,7 +409,12 @@ function SubagentRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className={cn('min-w-0 flex-1 truncate text-[14px] leading-5', compact ? 'text-foreground/80' : 'font-medium')}>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[14px] leading-5',
+              compact ? 'text-foreground/80' : 'font-medium',
+            )}
+          >
             {subagent.title}
           </span>
           {subagent.role === 'lead' && (
@@ -352,8 +425,13 @@ function SubagentRow({
           <span className="shrink-0 text-xs text-muted-foreground/80 tabular-nums">{subagent.elapsed}</span>
         </span>
         {!compact && (subagent.status === 'running' || subagent.status === 'failed') && (
-          <span className={cn('mt-0.5 block truncate text-xs', subagent.status === 'failed' ? 'text-destructive/90' : 'text-muted-foreground')}>
-            {subagent.status === 'running' ? subagent.currentStep ?? 'Working…' : subagent.summary ?? 'Failed'}
+          <span
+            className={cn(
+              'mt-0.5 block truncate text-xs',
+              subagent.status === 'failed' ? 'text-destructive/90' : 'text-muted-foreground',
+            )}
+          >
+            {subagent.status === 'running' ? (subagent.currentStep ?? 'Working…') : (subagent.summary ?? 'Failed')}
           </span>
         )}
       </span>
@@ -370,9 +448,9 @@ export function SubagentsDock({
   onInspect: (id: string) => void
   onOpenSidebar: () => void
 }) {
-  const primary = subagents.find(item => item.status === 'running') ?? subagents[0]
+  const primary = subagents.find((item) => item.status === 'running') ?? subagents[0]
   if (!primary) return null
-  const running = subagents.some(item => item.status === 'running')
+  const running = subagents.some((item) => item.status === 'running')
 
   return (
     <div className="relative mx-auto mb-2 w-full max-w-[808px] px-5">
@@ -382,10 +460,12 @@ export function SubagentsDock({
           onClick={() => (running ? onInspect(primary.id) : onOpenSidebar())}
           className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
         >
-          {running ? <Spinner className="size-3.5 text-foreground" /> : <RobotIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className="shrink-0 font-medium text-foreground">
-            {subagentSummaryText(subagents)}
-          </span>
+          {running ? (
+            <Spinner className="size-3.5 text-foreground" />
+          ) : (
+            <RobotIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="shrink-0 font-medium text-foreground">{subagentSummaryText(subagents)}</span>
           {primary.status === 'running' && (
             <>
               <span className="hidden text-muted-foreground/50 sm:inline">·</span>
@@ -420,8 +500,8 @@ export function SubagentsInline({
   selectedId: string | null
   onInspect: (id: string | null) => void
 }) {
-  const active = !!selectedId && subagents.some(item => item.id === selectedId)
-  const running = subagents.some(item => item.status === 'running')
+  const active = !!selectedId && subagents.some((item) => item.id === selectedId)
+  const running = subagents.some((item) => item.status === 'running')
   return (
     <div className="mt-5">
       <button
