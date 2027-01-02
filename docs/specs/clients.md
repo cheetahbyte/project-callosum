@@ -41,8 +41,9 @@ Restore the eight remaining interactive commands through the Callosum SDK/runtim
 ## Web Interface
 
 - First slice of M9 ([#20](https://github.com/cheetahbyte/project-callosum/issues/20)): read-only browser view over `callosum web` loopback API (`GET /api/threads`, `GET /api/threads/{id}`, `GET /api/runs/{id}/events`) with existing address, origin, and token checks. Local attachment paths are stripped.
-- **Streaming & resilience.** Event stream is NDJSON with host frames/cursors, always starting with a snapshot (including on reconnect). Closing the page never cancels work; reconnecting starts nothing. Runs live in another process poll saved state. When unreachable, the UI retains its last view, indicates the disconnect, and retries.
-- **Grouping & limits.** Lists the newest 100 conversations grouped by project (falling back to Chats when no project record exists). Shows changed paths and per-tool counts; diffs, command text, and inline steering positions are not yet exposed.
+- **Streaming & resilience.** Event stream is NDJSON with host frames/cursors, always starting with a snapshot (including on reconnect). Closing the page never cancels work; reconnecting starts nothing. Runs outside any host show their saved state and say that they run elsewhere. When unreachable, the UI retains its last view, indicates the disconnect, and retries.
+- **One interface for every project.** One `callosum web` covers a data directory. It reads saved conversations directly, finds the host that owns a live run, and never starts a host to read.
+- **Grouping & limits.** Lists the newest 100 conversations grouped by project identity, so checkouts of one repository stay together and same-named projects stay apart (falling back to Chats when the project is unknown). Shows changed paths and per-tool counts; diffs, command text, and inline steering positions are not yet exposed.
 
 ---
 

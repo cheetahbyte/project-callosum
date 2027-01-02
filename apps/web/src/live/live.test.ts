@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { applyFrame, Frame, Thread, Threads, type Run } from './api'
-import { toBlocks } from './convert'
+import { toBlocks, toProjects } from './convert'
 
 const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
 const frames = () => sample('events.ndjson').trim().split('\n').map(line => Frame.assert(JSON.parse(line)))
@@ -11,6 +11,13 @@ const turns = () => Thread.assert(JSON.parse(sample('thread.json'))).turns
 test('reads the host’s list', () => {
   const { threads } = Threads.assert(JSON.parse(sample('threads.json')))
   assert.deepEqual(threads.map(item => [item.project, item.state, item.progress?.tool]), [['callosum', 'unfinished', 'shell'], ['homelab', 'failed', undefined]])
+})
+
+test('keeps projects with the same name apart', () => {
+  const { threads } = Threads.assert(JSON.parse(sample('threads.json')))
+  const [first] = threads
+  const all = [first!, { ...first!, project_id: 'dir-other' }, first!, { ...first!, project: '', project_id: undefined }]
+  assert.deepEqual(toProjects(all), [{ id: 'dir-callosum', name: 'callosum' }, { id: 'dir-other', name: 'callosum' }])
 })
 
 test('refuses a version it does not know', () => {

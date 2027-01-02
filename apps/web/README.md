@@ -6,11 +6,11 @@ Run `bun install --frozen-lockfile` and `bun run dev` in this directory.
 
 ## Real conversations
 
-`bun run dev:live` shows the conversations of a running host. It can only read. From the repository root, with `SOCKET` set to the host's absolute socket path:
+`bun run dev:live` shows the conversations of every project in your data directory. It can only read. From the repository root:
 
 ```sh
 (umask 077; openssl rand -hex 32 > ~/.callosum/web-token)
-go run ./cmd/callosum web --socket "$SOCKET" --token-file ~/.callosum/web-token
+go run ./cmd/callosum web --token-file ~/.callosum/web-token
 ```
 
 Then, in this directory:

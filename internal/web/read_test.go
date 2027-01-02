@@ -87,11 +87,11 @@ func reply(t *testing.T, w http.ResponseWriter, body any) {
 func sampleThreads() runtime.ProjectThreadsView {
 	at := time.Date(2027, 1, 1, 9, 30, 0, 0, time.UTC)
 	return runtime.ProjectThreadsView{Version: 1, Threads: []runtime.ProjectThreadItem{
-		{Project: "callosum", ThreadItem: runtime.ThreadItem{
+		{Project: "callosum", ProjectID: "dir-callosum", ThreadItem: runtime.ThreadItem{
 			ID: conversationID, Workspace: "/work/callosum", Title: "Retry slow uploads", State: "unfinished", Updated: at,
 			Progress: runtime.RunProgress{Tool: "shell", LastActivity: at},
 		}},
-		{Project: "homelab", ThreadItem: runtime.ThreadItem{
+		{Project: "homelab", ProjectID: "dir-homelab", ThreadItem: runtime.ThreadItem{
 			ID: strings.Repeat("d", 32), Workspace: "/work/homelab", Title: "Nightly backups", State: "failed", Updated: at.Add(-time.Hour),
 		}},
 	}}

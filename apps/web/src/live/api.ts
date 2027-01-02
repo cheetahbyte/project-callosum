@@ -6,6 +6,7 @@ export const Threads = type({
     id: 'string',
     title: 'string',
     project: 'string',
+    'project_id?': 'string',
     workspace: 'string',
     state: 'string',
     'progress?': { 'tool?': 'string' },
