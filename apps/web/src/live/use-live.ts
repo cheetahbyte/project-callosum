@@ -52,7 +52,7 @@ export function useLive(): Store {
   const client = useQueryClient()
   const [selected, open] = useSelected('')
   const list = useQuery({ queryKey: ['threads'], queryFn: ({ signal }) => getThreads(signal), refetchInterval: every, retry })
-  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => getThread(selected, signal), refetchInterval: every, enabled: !!selected && selected !== 'new' && !selected.startsWith('new/'), retry })
+  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => getThread(selected, signal), refetchInterval: every, enabled: !!selected && selected !== 'settings' && selected !== 'new' && !selected.startsWith('new/'), retry })
   const asked = useQuery({ queryKey: ['questions'], queryFn: ({ signal }) => getQuestions(signal), refetchInterval: every, retry })
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState<{ key: string; text: string }>()
@@ -113,6 +113,7 @@ export function useLive(): Store {
     const open = {
       status: running ? 'running' : last?.outcome === 'failed' ? 'failed' : 'idle',
       working: running && !question && run?.state !== 'streaming',
+      directQuestion: question && (question.coding_conversation_id ?? question.conversation_id) === selected ? question.id : undefined,
       question: running && question ? toQuestion(question) : undefined,
       blocks,
     } as const

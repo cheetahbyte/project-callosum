@@ -5,6 +5,7 @@
     "": {
       "name": "@callosum/web",
       "dependencies": {
+        "@anaarsonist/ruido": "^0.2.10",
         "@base-ui/react": "^1.10.0",
         "@fontsource-variable/geist": "^6.0.2",
         "@orbiq-one/bot-mascot": "github:orbiq-one/bot-mascot",
@@ -38,6 +39,8 @@
     },
   },
   "packages": {
+    "@anaarsonist/ruido": ["@anaarsonist/ruido@0.2.10", "", { "peerDependencies": { "react": ">=18", "react-native-audio-api": "^1.0.0", "vue": ">=3" }, "optionalPeers": ["react", "react-native-audio-api", "vue"] }, "sha512-nQSUVHYQAab8zmzSEARZbfNnvqOA+8M9V+YVnv1O/tFrRTXlnxKnrvMgYYq10k16R3Qs3kLRac4N0K5Ju1eySQ=="],
+
     "@babel/code-frame": ["@babel/code-frame@7.29.20", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.20", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA=="],
 
     "@babel/compat-data": ["@babel/compat-data@7.29.17", "", {}, "sha512-pC/HCNB1loXYCLB9S7FDieWKJiXH8LJTUGFvVAm+7hWUKBjL07EcvVITNH9KlXdS/TTSbChZHZCYx/yag6LbRw=="],

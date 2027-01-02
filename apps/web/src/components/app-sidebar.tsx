@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Face } from '@/components/face'
-import { AlertCircleIcon, ChevronDownIcon, ChevronRightIcon, EditIcon, MoreHorizontalIcon, PlusIcon, SearchIcon } from '@/components/icons'
+import { AlertCircleIcon, ChevronDownIcon, ChevronRightIcon, EditIcon, MoreHorizontalIcon, PlusIcon, SearchIcon, SettingsIcon } from '@/components/icons'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -99,6 +99,7 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
       </SidebarContent>
 
       <SidebarFooter className="p-3">
+        <SidebarMenuButton className="h-9 gap-3" isActive={store.selected === 'settings'} onClick={() => open('settings')}><SettingsIcon />Settings</SidebarMenuButton>
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton className="h-9 gap-3" />}>
             <span className={cn('mx-1 size-2 rounded-full', store.online ? 'bg-emerald-500' : 'border-2 border-muted-foreground')} />

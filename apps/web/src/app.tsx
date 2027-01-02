@@ -1,3 +1,5 @@
+import { Settings } from '@/components/settings'
+import { useThreadNotifications } from '@/lib/sounds'
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Agentation } from 'agentation'
@@ -23,6 +25,7 @@ const useStore = import.meta.env.MODE === 'live' ? useLive : useMock
 
 export function App() {
   const store = useStore()
+  const settings = store.selected === 'settings'
   const [searching, setSearching] = useState(false)
   const [panel, setPanel] = useState(false)
   const [sheet, setSheet] = useState(false)
@@ -33,6 +36,12 @@ export function App() {
   const showingChanges = !store.selected.startsWith('new') && store.selected.endsWith('/changes')
   const chatId = showingChanges ? store.selected.slice(0, -'/changes'.length) : store.selected
   const chat = store.chats.find(item => item.id === chatId)
+  useThreadNotifications(
+    store.online && !store.empty && !showingChanges ? chat : undefined,
+    store.sample,
+    settings ? 'Settings' : chat?.title || 'New chat',
+    store.selected,
+  )
   const assistant = store.assistants.find(item => item.id === chat?.assistantId)
   const project = store.projects.find(item => item.id === chat?.projectId)
   const subagents = chat?.subagents ?? []
@@ -72,6 +81,7 @@ export function App() {
       <SidebarProvider className="h-svh min-h-0" style={{ '--sidebar-width': '17rem', '--assistant': assistant?.color } as React.CSSProperties}>
         <AppSidebar store={store} onSearch={() => setSearching(true)} />
         <SidebarInset className="min-w-0 overflow-hidden">
+          {settings ? <Settings /> : <>
           <div className="flex min-h-0 flex-1">
             <div className="relative flex min-w-0 flex-1">
               {showingChanges && chat ? (
@@ -140,6 +150,7 @@ export function App() {
           {hasSubagents && (
             <Button variant="ghost" size="icon" aria-label="Summary" aria-pressed={subagentsOpen} className="absolute top-3 right-3 z-20 rounded-full text-muted-foreground aria-pressed:bg-accent" onClick={toggleSubagents}><SidebarRightIcon /></Button>
           )}
+          </>}
         </SidebarInset>
       </SidebarProvider>
       {chat && assistant && (
