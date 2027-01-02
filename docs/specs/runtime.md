@@ -31,7 +31,7 @@ Covers model inference, the agent loop, observability, recovery, live control (s
 | Running status heartbeat | 30 s | fixed | stderr `phase=running elapsed=…` |
 
 - Refusals for exhausted budgets happen before dispatching an unusable batch.
-- Long foreground shell commands hold the workspace writer slot, run in their own guarded process group, and are reaped on timeout, cancellation, or owner death.
+- Long foreground shell commands hold the shared workspace lock, run in their own guarded process group, and are reaped on timeout, cancellation, or owner death.
 
 ---
 
@@ -123,26 +123,26 @@ Resolved independently per key, highest first:
 ### Scheduled One-Shot Commands
 
 - `callosum automation run --request-id ID --at RFC3339 --start-within D --timeout D --cwd DIR -- /abs/exe [args...]`
-- Requires a living foreground owner holding an OS lock; no daemon or model. Launches the exact absolute executable directly (closed stdin, empty environment) only within `[at, at + start-within)`. Past deadline records `missed`; busy writer slot or changed bindings refuse without retry; owner death before intent is `not_started`, after intent is `unknown`.
+- Requires a living foreground owner holding an OS lock; no daemon or model. Launches the exact absolute executable directly (closed stdin, empty environment) only within `[at, at + start-within)`. Past deadline records `missed`; a reserved workspace or changed bindings refuse without retry; owner death before intent is `not_started`, after intent is `unknown`.
 
 ### Background Jobs
 
 - **Embeddable manager (`internal/jobs`).** Deterministic commands (no shell expansion, closed stdin, owner env minus `SOMA_TOKEN` and `CALLOSUM_*`) supervised by a living owner (`Close` or owner death kills the guarded process group).
-- **Writer coordination.** Holds the workspace writer slot from acceptance to settlement—mutually exclusive with agent runs and other jobs in the same workspace.
+- **Sharing.** Works beside agent runs and other jobs in the same workspace. Holds the shared workspace lock from acceptance to settlement, so cleanup cannot remove the checkout.
 - **Storage & output.** Metadata in SQLite (`0008_jobs.sql`); combined stdout/stderr in plaintext under `DATA/jobs/ID` capped to 768 KiB (first + two latest 256 KiB segments). Owner death leaves state `unknown` with no exit code.
 - **Host-owned jobs.** On a durable host's private Unix socket: `POST /v1/jobs` (with idempotent request ID committed with acceptance), `GET /v1/jobs` (newest first, optional `detail=true`), `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/output`, and `POST /v1/jobs/{id}/stop`. Jobs outlive client connections; local socket only.
 
 ### Agent Background Commands *(Proposed, implemented)*
 
 - Opt-in (`background`) for ordinary local starts/queued messages (not read-only, subagents, assistants, or paired clients). Offers `start_command`, `command_output`, and `stop_command` (max 8 per host, 30 m default / 24 h max timeout).
-- Takes no writer slot and outlives its run/cancellation. Uses the shell tool's launcher, environment policy, and exact-value secret redaction on returned/notified output.
+- Takes no workspace lock and outlives its run/cancellation. Uses the shell tool's launcher, environment policy, and exact-value secret redaction on returned/notified output.
 - **Completion notification:** on exit or timeout (not explicit stop), delivers the last 4 KiB of output to the conversation—either into the live run's next model request or queued as the next turn if the last turn completed (marked `notification`, distinct from user steering).
 
 ### External Triggers
 
 - Routes normalized events (`source`, `kind`, `subject`, `dedupe_key`, optional link, bounded summary) to an active [assistant responsibility](assistants-and-projects.md#responsibilities--schedules) via `assistant on-event --source ci|job --kind build.failed [--subject TEXT] RESPONSIBILITY_ID`.
 - **Sources:** (1) opt-in generic **webhook** HTTP listener with per-source HMAC-SHA256 signature over timestamp + raw body (5-minute replay window); (2) failing **host-owned build jobs** (nonzero exit).
-- **Dispatch & dedupe.** Matching calls `Runtime.Trigger` with a deterministic trigger ID derived from rule + source + dedupe key; event content is quoted as untrusted data. Admitted events deduplicate redeliveries (`duplicate`); busy workspaces record without a run so a later redelivery may start it. `assistant events` inspects recent dispositions offline.
+- **Dispatch & dedupe.** Matching calls `Runtime.Trigger` with a deterministic trigger ID derived from rule + source + dedupe key; event content is quoted as untrusted data. Admitted events deduplicate redeliveries (`duplicate`); workspaces reserved by cleanup or a transfer record without a run so a later redelivery may start it. `assistant events` inspects recent dispositions offline.
 
 ---
 

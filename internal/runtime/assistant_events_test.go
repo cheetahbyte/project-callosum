@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -276,23 +274,17 @@ func TestChangedPayloadUnderTheSameKeyIsRefused(t *testing.T) {
 }
 
 func TestEventRefusedByABusyWorkspaceStartsOnceWhenRedelivered(t *testing.T) {
-	rt, workspace, dataDir := host(t, runtime.Seams{})
+	rt, workspace, _ := host(t, runtime.Seams{})
 	r := assign(t, rt, createAssistant(t, rt, "ada").ID, "investigate failed builds")
 	addEventRule(t, rt, r.ID, "")
 	gateway := done(t)
-	gate := filepath.Join(t.TempDir(), "gate")
-	h, err := jobManager(t, dataDir).Start(t.Context(), jobs.Request{Workspace: workspace, Command: []string{os.Args[0], "job-fixture", gate}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := occupy(t, workspace)
+	defer release()
 	event := buildFailed("build-7", "lint failed")
 	if d := deliver(t, rt, gateway, event); d.Disposition != runtime.EventRefused || d.Reason != "workspace_busy" || d.RunID != "" {
 		t.Fatalf("busy = %+v", d)
 	}
-	if err := os.WriteFile(gate, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	<-h.Done()
+	release()
 	if n := len(gateway.requests()); n != 0 {
 		t.Fatalf("requests before redelivery = %d, want 0", n)
 	}

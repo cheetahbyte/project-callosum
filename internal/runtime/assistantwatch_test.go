@@ -50,6 +50,12 @@ func TestAssistantWatchWaitsForSettlementAndDoesNotOwnTheRun(t *testing.T) {
 	gateway := done(t)
 	watch := startAssistantWatch(t, dataDir, workspace)
 	unaccepted := assign(t, rt, a.ID, "will be refused while busy")
+	free := occupy(t, workspace)
+	_, _, refused := rt.Trigger(deadline(t), unaccepted.ID, runtime.TriggerOptions{TriggerID: "refused", Model: gateway.model()})
+	free()
+	if !errors.Is(refused, runtime.ErrWorkspaceBusy) {
+		t.Fatalf("busy fixture: %v", refused)
+	}
 
 	runCtx, stopRun := context.WithCancel(deadline(t))
 	accepted, release := make(chan struct{}), make(chan struct{})
@@ -83,9 +89,6 @@ func TestAssistantWatchWaitsForSettlementAndDoesNotOwnTheRun(t *testing.T) {
 		t.Fatalf("held fixture ended before acceptance: %v", end.err)
 	case <-runCtx.Done():
 		t.Fatal("held fixture was not accepted")
-	}
-	if _, _, err := rt.Trigger(runCtx, unaccepted.ID, runtime.TriggerOptions{TriggerID: "refused", Model: gateway.model()}); !errors.Is(err, runtime.ErrWorkspaceBusy) {
-		t.Fatalf("busy fixture: %v", err)
 	}
 	reconnect := startAssistantWatch(t, dataDir, workspace)
 	watch.scan(t)

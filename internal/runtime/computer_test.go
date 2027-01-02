@@ -451,7 +451,7 @@ func TestRunEditsAPairedComputerFileUsingItsReadRevision(t *testing.T) {
 	}
 	id, state := h.pair(t, "editor")
 	h.startAgent(t, id, state, dir)
-	writer, err := localtools.OpenWritable(dir)
+	writer, err := localtools.OpenExclusive(dir)
 	if err != nil {
 		t.Fatalf("idle computer holds the workspace writer slot: %v", err)
 	}

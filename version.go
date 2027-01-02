@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-func Version() string { return "0.3.0" }
+func Version() string { return "0.3.1" }
 
 var Revision = sync.OnceValue(func() string {
 	info, ok := debug.ReadBuildInfo()

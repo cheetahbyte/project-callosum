@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
@@ -494,26 +496,61 @@ func TestConcurrentMutationsDoNotOverlap(t *testing.T) {
 	wantNames(t, dir, "f.txt", "new.txt")
 }
 
-func TestOneWritableWorkspacePerDirectory(t *testing.T) {
+func TestWritableWorkspacesShareADirectoryUnlessOneIsExclusive(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "f.txt"), "x")
 	first, err := localtools.OpenWritable(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws, err := localtools.OpenWritable(dir); err == nil {
-		_ = ws.Close()
-		t.Fatal("second writable workspace opened while the first is open")
-	} else if !strings.Contains(err.Error(), "another Callosum writer") || strings.Contains(err.Error(), dir) {
-		t.Fatalf("second OpenWritable error = %v", err)
+	second, err := localtools.OpenWritable(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	mustRead(t, open(t, dir), `{"path":"f.txt"}`)
-
-	if err := first.Close(); err != nil {
+	rev, stale := revision(t, second, "f.txt"), revision(t, first, "f.txt")
+	if _, err = call(t, second, "write", fmt.Sprintf(`{"path":"f.txt","content":"second","revision":%q}`, rev)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = call(t, first, "write", fmt.Sprintf(`{"path":"f.txt","content":"first","revision":%q}`, stale)); err == nil {
+		t.Fatal("a stale revision overwrote another workspace's edit")
+	}
+	if _, err = localtools.OpenExclusive(dir); !errors.Is(err, localtools.ErrBusy) || strings.Contains(err.Error(), dir) {
+		t.Fatalf("OpenExclusive beside writers = %v", err)
+	}
+	if err = errors.Join(first.Close(), second.Close()); err != nil {
+		t.Fatal(err)
+	}
+	only, err := localtools.OpenExclusive(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = localtools.OpenWritable(dir); !errors.Is(err, localtools.ErrBusy) {
+		t.Fatalf("OpenWritable beside an exclusive holder = %v", err)
+	}
+	if err = only.Close(); err != nil {
 		t.Fatal(err)
 	}
 	openW(t, dir)
-	wantNames(t, dir, "f.txt")
+}
+
+func TestWorkspacesRacingForOneRevisionKeepOneEdit(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "f.txt"), "x")
+	var wg sync.WaitGroup
+	var won atomic.Int32
+	for i := range 16 {
+		ws := openW(t, dir)
+		args := fmt.Sprintf(`{"path":"f.txt","content":"writer %d","revision":%q}`, i, revision(t, ws, "f.txt"))
+		wg.Go(func() {
+			if _, err := ws.Call(t.Context(), "write", json.RawMessage(args)); err == nil {
+				won.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if won.Load() != 1 {
+		t.Fatalf("%d edits of one revision succeeded", won.Load())
+	}
 }
 
 // TestHelperHoldWriter is run as a subprocess by TestWriterSlotSpansProcesses.
@@ -559,9 +596,9 @@ func TestWriterSlotSpansProcesses(t *testing.T) {
 		_ = cmd.Wait()
 		t.Fatalf("helper did not acquire the writer slot: %q", line)
 	}
-	if ws, err := localtools.OpenWritable(dir); err == nil {
+	if ws, err := localtools.OpenExclusive(dir); err == nil {
 		_ = ws.Close()
-		t.Error("writable workspace opened while another process holds it")
+		t.Error("exclusive workspace opened while another process writes")
 	}
 	if err := stdin.Close(); err != nil {
 		t.Fatal(err)

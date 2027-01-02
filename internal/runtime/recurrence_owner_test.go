@@ -336,24 +336,20 @@ func TestServeRepeatsRefusesTheBusyWriterAndDoesNotRetry(t *testing.T) {
 	r := assign(t, rt, a.ID, "inspect the synthetic build")
 	mustRepeat(t, rt, r.ID)
 	gateway := done(t)
-	gate := lifeNewGate()
-	writerGateway := newScripted(t, lifeStep(gate))
 	ctx, cancel := context.WithCancel(deadline(t))
 	defer cancel()
 	owner := repeatOwner(dataDir, workspace, gateway, runtime.Seams{Now: clock.Now, Sleep: clock.Sleep})
-	var writer *lifeRun
+	var release func()
 	var skipped, completed runtime.RepeatEvent
 	err := owner.ServeRepeats(ctx, func(ev runtime.RepeatEvent) {
 		switch ev.Status {
 		case "waiting":
-			if writer == nil {
-				writer = lifeStart(t, reopen(dataDir, workspace), runtime.Request{Prompt: lifeHold, Model: writerGateway.model()}, gate)
+			if release == nil {
+				release = occupy(t, workspace)
 			}
 		case "skipped_busy":
 			skipped = ev
-			if _, err := writer.finish(t, gate); err != nil {
-				t.Fatal(err)
-			}
+			release()
 			if row := onlyRepeat(t, rt); row.LastStatus != "skipped_busy" || row.LastTriggerID != ev.TriggerID {
 				t.Fatalf("busy schedule = %+v", row)
 			}

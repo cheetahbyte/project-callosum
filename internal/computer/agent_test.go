@@ -584,7 +584,7 @@ func TestAgentEditChecksContainmentRevisionAndWriterSlot(t *testing.T) {
 		t.Errorf("edit created a missing file: %v", err)
 	}
 
-	writer, err := localtools.OpenWritable(ws)
+	writer, err := localtools.OpenExclusive(ws)
 	if err != nil {
 		t.Fatal(err)
 	}

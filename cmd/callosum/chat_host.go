@@ -216,7 +216,7 @@ func chatError(err error) string {
 		case wire.CodeRequestConflict:
 			return "the request ID was already used for other input; nothing was sent"
 		case wire.CodeBusy:
-			return errText(runtime.ErrWorkspaceBusy)
+			return e.Message + "; nothing was sent"
 		default:
 		}
 	}

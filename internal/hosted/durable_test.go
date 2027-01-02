@@ -495,9 +495,6 @@ func TestRunLiveInAnotherProcessIsNotTakenOver(t *testing.T) {
 	if err != nil || !dup.Duplicate || dup.Run.RunID != liveRun || !dup.Run.NotOwned {
 		t.Errorf("resend of the other owner's request = %s, %v; want a duplicate not owned", dump(dup), err)
 	}
-	if _, err = c.Start(ctx, wire.StartRequest{RequestID: "req-new", Prompt: "another task"}); !client.IsCode(err, wire.CodeBusy) {
-		t.Errorf("start while the workspace is busy = %v, want %s", err, wire.CodeBusy)
-	}
 	e.wantModelRequests(1)
 
 	release(ctx, t, gate)

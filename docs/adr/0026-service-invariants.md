@@ -4,7 +4,7 @@
 
 A background job is an explicit user command, not model work or a detached worker. The starting manager owns its process group, observer, and settlement. Other managers sharing the data directory can inspect it and request a stop, but only the owner signals it. Closing the owner stops and reaps its jobs; if the owner dies before settlement, the process-group guard kills the group and the result is unknown. Never infer an exit status, resume, or retry: the effects may already have happened.
 
-Jobs hold the workspace writer slot from acceptance through settlement. Another writer in that workspace is refused immediately rather than queued; work elsewhere can continue. Jobs use the runtime OS user's authority ([ADR 0011](0011-trusted-agents.md)), not a sandbox. They run literal arguments in the workspace with no shell or interactive input, and inherit the process environment except `SOMA_TOKEN`. Stopping a job does not undo its effects.
+Jobs share the workspace with agents and other jobs. They hold its shared lock from acceptance through settlement so cleanup or a transfer cannot replace files under them. Jobs use the runtime OS user's authority ([ADR 0011](0011-trusted-agents.md)), not a sandbox. They run literal arguments in the workspace with no shell or interactive input, and inherit the process environment except `SOMA_TOKEN`. Stopping a job does not undo its effects.
 
 History keeps job metadata, not command lines or output. The managed files under `home/jobs/ID` hold both in plaintext until removed. Keep the first log segment and the two newest to bound storage without losing the beginning or end; report gaps explicitly.
 

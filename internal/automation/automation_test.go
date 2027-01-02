@@ -430,7 +430,7 @@ func TestRunRefusesAnExecutableLinkThatWasRetargeted(t *testing.T) {
 func TestRunRefusesABusyWriterSlotWithoutALaterLaunch(t *testing.T) {
 	f := newFixture(t, "")
 	b := f.bind(f.request())
-	writer, err := localtools.OpenWritable(f.cwd)
+	writer, err := localtools.OpenExclusive(f.cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestRunRefusesABusyWriterSlotWithoutALaterLaunch(t *testing.T) {
 func TestRunHoldsTheWriterSlotOnlyFromDispatchToSettlement(t *testing.T) {
 	f := newFixture(t, "")
 	busy := func() bool {
-		w, err := localtools.OpenWritable(f.cwd)
+		w, err := localtools.OpenExclusive(f.cwd)
 		if err != nil {
 			return true
 		}

@@ -37,11 +37,6 @@ func (s *chatWorkStarts) request(start inference.SessionStart) error {
 		}
 		return errors.New("that is not one of your assigned projects; use a name or ID from your project list")
 	}
-	for _, st := range s.starts {
-		if st.project.ID == target.ID && (!st.start.Worktree || !start.Worktree) {
-			return fmt.Errorf("this turn has already requested work in %q; all parallel chats in one project need separate worktrees", target.Name)
-		}
-	}
 	if len(s.starts) >= MaxChatWorkStarts {
 		return fmt.Errorf("this turn has already requested %d project chats, the maximum", MaxChatWorkStarts)
 	}
@@ -95,7 +90,7 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 		return err
 	}
 	workID := "chat-" + source.RunID + "-" + st.project.ID
-	if st.start.Worktree {
+	if st.start.Worktree || index > 0 {
 		workID = fmt.Sprintf("%s-w%d", workID, index)
 	}
 	options := rt.opt

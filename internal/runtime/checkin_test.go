@@ -183,12 +183,8 @@ func TestCheckInRefusesBusyWorkspaceUntilExplicitResubmissionAndDedupesAcceptedI
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "review the build")
 	gateway := done(t)
-	g := lifeNewGate()
-	writerGateway := newScripted(t, lifeStep(g))
-	var writer *lifeRun
-	clock.onSleep = func(time.Time, time.Duration) {
-		writer = lifeStart(t, other, runtime.Request{Prompt: lifeHold, Model: writerGateway.model()}, g)
-	}
+	var release func()
+	clock.onSleep = func(time.Time, time.Duration) { release = occupy(t, workspace) }
 	opt := runtime.CheckInOptions{
 		TriggerOptions: runtime.TriggerOptions{TriggerID: "stable", Model: gateway.model()},
 		At:             commandAt, StartWithin: time.Second, Timeout: time.Minute,
@@ -197,9 +193,7 @@ func TestCheckInRefusesBusyWorkspaceUntilExplicitResubmissionAndDedupesAcceptedI
 	if !errors.Is(err, runtime.ErrWorkspaceBusy) || w.ID != "stable" || w.RunID != "" || len(gateway.requests()) != 0 {
 		t.Fatalf("busy check-in = %+v, %v; requests = %d", w, err, len(gateway.requests()))
 	}
-	if res, finishErr := writer.finish(t, g); finishErr != nil || res.Outcome != inference.OutcomeCompleted {
-		t.Fatalf("writer = %+v, %v", res, finishErr)
-	}
+	release()
 	busy := inspectAssistant(t, other, a.ID).Responsibilities[0].Work
 	if len(busy) != 1 || busy[0].ID != "stable" || busy[0].RunID != "" || len(gateway.requests()) != 0 {
 		t.Fatalf("busy check-in ran without a new submission: %+v", busy)

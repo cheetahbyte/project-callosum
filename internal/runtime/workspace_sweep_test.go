@@ -864,7 +864,7 @@ func TestARunWaitsForACleanupCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slot, err := localtools.OpenWritable(path)
+	slot, err := localtools.OpenExclusive(path)
 	if err != nil {
 		t.Fatal(err)
 	}

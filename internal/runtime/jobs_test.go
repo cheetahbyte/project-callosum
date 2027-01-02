@@ -40,7 +40,7 @@ func jobManager(t *testing.T, dataDir string) *jobs.Manager {
 	return m
 }
 
-func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
+func TestAgentRunWorksBesideAJob(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	gateway := newScripted(t, lifeStep(lifeNewGate()))
 	m := jobManager(t, dataDir)
@@ -50,21 +50,9 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := runtime.Request{Prompt: "edit while the check runs", Model: gateway.model(), RequestID: "during-job-1"}
-	var seen events
-	_, err = rt.Run(deadline(t), req, seen.observe)
-	busy, ok := errors.AsType[*runtime.JobBusyError](err)
-	if !ok || busy.JobID != h.ID || !errors.Is(err, runtime.ErrWorkspaceBusy) {
-		t.Fatalf("agent run while a job holds the workspace: %v", err)
-	}
-	if _, err = rt.Run(deadline(t), runtime.Request{Prompt: "unsaved", Model: gateway.model(), Ephemeral: true}, seen.observe); !errors.Is(err, runtime.ErrWorkspaceBusy) {
-		t.Fatalf("ephemeral run while a job holds the workspace: %v", err)
-	}
-	if len(seen.all) != 0 || len(gateway.requests()) != 0 {
-		t.Fatalf("the refused runs emitted %+v and sent %d requests", seen.all, len(gateway.requests()))
-	}
-	if list, lerr := rt.Conversations(t.Context()); lerr != nil || len(list) != 0 {
-		t.Fatalf("conversations after the refusals = %+v, %v", list, lerr)
+	req := runtime.Request{Prompt: "edit while the check runs", Model: gateway.model()}
+	if res, _ := lifeComplete(t, rt, req); res.Text != "answer to edit while the check runs" {
+		t.Fatalf("run beside the job = %+v", res)
 	}
 
 	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
@@ -76,7 +64,7 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 		t.Fatalf("run in another workspace = %+v", res)
 	}
 	if j, err := m.Status(t.Context(), workspace, h.ID); err != nil || j.State != jobs.StateRunning {
-		t.Fatalf("job after the refusals = %+v, %v", j, err)
+		t.Fatalf("job after the runs = %+v, %v", j, err)
 	}
 
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
@@ -86,15 +74,12 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 	if j, err := h.Result(); err != nil || j.State != jobs.StateExited || j.ExitCode == nil || *j.ExitCode != 0 {
 		t.Fatalf("job = %+v, %v", j, err)
 	}
-	if res, _ := lifeComplete(t, rt, req); res.Text != "answer to edit while the check runs" {
-		t.Fatalf("run after the job settled = %+v", res)
-	}
 	if n := len(gateway.requests()); n != 2 {
 		t.Fatalf("requests = %d, want one per completed run", n)
 	}
 }
 
-func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
+func TestJobRunsBesideAnAgentRun(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
@@ -102,24 +87,20 @@ func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
 	m := jobManager(t, dataDir)
 
 	ran := filepath.Join(t.TempDir(), "ran")
-	_, err := m.Start(t.Context(), jobs.Request{Workspace: workspace, Command: []string{os.Args[0], "job-fixture", ran}})
-	if _, named := errors.AsType[*jobs.BusyError](err); !errors.Is(err, jobs.ErrWorkspaceBusy) || named {
-		t.Fatalf("job while an agent run works: %v", err)
-	}
-	if list, lerr := m.List(t.Context(), workspace); lerr != nil || len(list) != 0 {
-		t.Fatalf("the refused job left %+v, %v", list, lerr)
-	}
-	if res, rerr := run.finish(t, g); rerr != nil || res.Outcome != inference.OutcomeCompleted {
-		t.Fatalf("the agent run = %+v, %v", res, rerr)
-	}
 	h, err := m.Start(t.Context(), jobs.Request{Workspace: workspace, Command: []string{os.Args[0], "job-fixture", ran}})
 	if err != nil {
-		t.Fatalf("job after the agent run: %v", err)
+		t.Fatalf("job beside an agent run: %v", err)
 	}
 	if err := os.WriteFile(ran, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	<-h.Done()
+	if j, err := h.Result(); err != nil || j.State != jobs.StateExited || *j.ExitCode != 0 {
+		t.Fatalf("job = %+v, %v", j, err)
+	}
+	if res, rerr := run.finish(t, g); rerr != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("the agent run = %+v, %v", res, rerr)
+	}
 }
 
 func TestOpenJobsNeedsAnAbsoluteDataDirectory(t *testing.T) {

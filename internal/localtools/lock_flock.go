@@ -10,17 +10,18 @@ import (
 
 const writerSupported = true
 
-// lockDir takes a non-blocking exclusive flock on the open directory. The
-// lock belongs to this open file, so a second open of the same directory, in
-// any process, cannot take it until the first is closed or its process ends.
-func lockDir(dir *os.File) error {
+func lockDir(dir *os.File, exclusive bool) error {
+	how := syscall.LOCK_SH
+	if exclusive {
+		how = syscall.LOCK_EX
+	}
 	conn, err := dir.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var lockErr error
 	if err := conn.Control(func(fd uintptr) {
-		lockErr = syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB)
+		lockErr = syscall.Flock(int(fd), how|syscall.LOCK_NB)
 	}); err != nil {
 		return err
 	}

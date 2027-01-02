@@ -55,7 +55,7 @@ type refusal struct {
 var (
 	refusedInternal = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not start the run"}
 	refusedConflict = &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with different run input"}
-	refusedBusy     = &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "another agent run or background job is using the workspace; retry later"}
+	refusedBusy     = &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "the workspace is being cleaned up or is receiving files; try again shortly"}
 )
 
 var genericFailure = wire.Failure{Category: string(inference.FailProvider), Message: "the run failed unexpectedly"}

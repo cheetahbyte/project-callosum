@@ -57,7 +57,7 @@ Covers local socket hosting, remote paired clients, managed hosting, background 
 ### Capabilities & Tools
 
 - **Discovery (`computer_discover`)** lists paired Computers, capabilities, and exposed workspaces (general `computer connect` mode; legacy preselected `computer hub run` exposes only file tools on one fixed target).
-- **Files:** `computer_list`, `computer_read`, `computer_edit` (revision-checked, workspace writer slot, ≤ 1 MiB frame/file), `computer_transfer` (chunked digest-verified copy to a new relative path), and `fs.file` for [reply files](storage-and-tools.md#reply-files).
+- **Files:** `computer_list`, `computer_read`, `computer_edit` (revision-checked, shared workspace lock, ≤ 1 MiB frame/file), `computer_transfer` (chunked digest-verified copy to a new relative path), and `fs.file` for [reply files](storage-and-tools.md#reply-files).
 - **Shell (`computer_shell` / `process.shell`):** runs as the Computer's OS user in the named workspace with standard timeouts/cancellation (not a sandbox; warns on startup).
 - **Desktop (`computer_desktop` / `desktop.control`):** Cua Driver actions (launch/list apps, windows, accessibility tree, click, type, screenshot). One controller lock across pairings (released on end/disconnect or 5 m idle). Bounded PNG screenshots are stored privately per run/operation; at most 8 images per request (keeping the latest 4 when exceeded).
 
@@ -77,7 +77,7 @@ Covers local socket hosting, remote paired clients, managed hosting, background 
 ### Parallel Checkouts (`callosum workspace create [--revision REV]`)
 
 - Runtime creates a clean, detached linked Git worktree under `$CALLOSUM_HOME/workspaces/` at `REV` (default `HEAD`), without touching the source checkout's files, index, `HEAD`, or branches. Runs with hooks disabled and ambient `GIT_*` stripped.
-- Each checkout has its own writer slot, conversations, and work history. Prints version-1 JSON `{version, path, base, source}`.
+- Each checkout has its own conversations, and work history. Prints version-1 JSON `{version, path, base, source}`.
 
 ### Checkout Review (`callosum review --cwd PATH [--untracked] [--timeout 30s]`)
 

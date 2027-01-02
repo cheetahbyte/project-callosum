@@ -10,4 +10,4 @@ When clients selected permissions, the terminal could silently turn an ordinary 
 
 Native commands run with the operating-system user’s access, including outside the workspace. A workspace is a working directory, not a sandbox. The OS and connected services enforce access. MCP servers decide which operations they permit; Callosum does not duplicate that policy with an allowlist.
 
-Choosing which computers and services to connect remains explicit. Authenticating remote clients, protecting secrets, validating arguments, coordinating writers, limiting resource use, cancellation and recovery remain runtime responsibilities. Trusting an agent does not authenticate a network caller or turn repository text into user instructions.
+Choosing which computers and services to connect remains explicit. Authenticating remote clients, protecting secrets, validating arguments, coordinating workspace use, limiting resource use, cancellation and recovery remain runtime responsibilities. Trusting an agent does not authenticate a network caller or turn repository text into user instructions.

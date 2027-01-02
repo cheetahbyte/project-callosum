@@ -35,8 +35,8 @@ Located in `$CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/` (also the working dire
 ## Responsibilities & Schedules
 
 - **Responsibilities.** Scoped to one assistant and one workspace (`assistant assign` / `assistant end`). `Runtime.Trigger` is the single entry point: checks active state and workspace, records the trigger (`assistant-trigger:ID`), and runs an ordinary durable agent run in a new conversation. Ended responsibilities refuse new triggers while keeping history inspectable.
-- **Foreground check-ins.** `assistant schedule --trigger-id ID --at TIME --start-within D --timeout D RID` waits in memory under a foreground owner and triggers once within the window (no durable timer, no writer lock while waiting).
-- **Recurring responsibilities.** `assistant repeat --every D --timeout D RID` persists an interval; an explicit foreground `callosum assistant serve` claims and advances occurrences atomically without catching up missed intervals, bursting, or overlapping a busy workspace. `assistant inbox` / `read inbox` returns the latest trigger per responsibility offline.
+- **Foreground check-ins.** `assistant schedule --trigger-id ID --at TIME --start-within D --timeout D RID` waits in memory under a foreground owner and triggers once within the window (no durable timer, no workspace lock while waiting).
+- **Recurring responsibilities.** `assistant repeat --every D --timeout D RID` persists an interval; an explicit foreground `callosum assistant serve` claims and advances occurrences atomically without catching up missed intervals, bursting, or overlapping its own runs. `assistant inbox` / `read inbox` returns the latest trigger per responsibility offline.
 - **Commit investigation.** `assistant on-commit --timeout D RID` watches local `HEAD` changes from its baseline (no network, no backlog replay), deduplicating by responsibility + commit SHA, and prompts for a four-line decision (`Finding`, `Evidence`, `Recommendation`, `Alternative`) readable via `read decision RUN_ID`.
 
 ---

@@ -705,7 +705,7 @@ func TestProjectAgentChatFirstSendCannotFork(t *testing.T) {
 	}
 }
 
-func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
+func TestProjectAgentChatStartsSessionsInOneFolderAfterReply(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	p := createProject(t, rt)
 	a := createAssistant(t, rt, "callo")
@@ -718,41 +718,37 @@ func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
 				return answer("No session started")
 			}
 			return calls(callBlock("one", "start_session", `{"instructions":"Draft the release notes"}`),
-				callBlock("two", "start_session", `{"instructions":"Duplicate work"}`))
+				callBlock("two", "start_session", `{"instructions":"Check the links"}`))
 		case 1:
 			return answer("I’ll start a separate session.")
-		case 2:
-			if slices.Contains(toolNames(req), "start_session") {
+		default:
+			if slices.Contains([]string{"Draft the release notes", "Check the links"}, lastText(req)) && slices.Contains(toolNames(req), "start_session") {
 				t.Error("work session offers recursive starts")
 			}
-			return answer("Release notes drafted.")
-		case 3:
-			return answer("Your release notes are ready.")
-		default:
-			t.Errorf("unexpected request %d", n)
-			return answer("unexpected")
+			return answer("Done.")
 		}
 	})
 	opt := runtime.AgentRunOptions{ID: "release-chat", Model: gateway.model()}
 	chat, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt)
-	if err != nil || len(gateway.requests()) != 4 {
-		t.Fatalf("chat = %+v, %v; requests = %d, want chat, tool response, assignment, then proactive reply", chat, err, len(gateway.requests()))
+	if err != nil || len(gateway.requests()) != 6 {
+		t.Fatalf("chat = %+v, %v; requests = %d, want chat, tool response, two assignments and their replies", chat, err, len(gateway.requests()))
 	}
 	work := agentOf(t, inspectProject(t, rt, p.ID), a.ID).Work
-	found := false
+	var prompts []string
 	for _, w := range work {
 		if w.ConversationID != "" && w.ConversationID != chat.ConversationID {
 			transcript, readErr := rt.ReadConversation(t.Context(), w.ConversationID)
-			if readErr != nil || len(transcript.Turns) != 1 || transcript.Turns[0].Prompt != "Draft the release notes" {
+			if readErr != nil || len(transcript.Turns) != 1 {
 				t.Fatalf("expected just the assigned task in the work transcript; turns=%d, error=%v", len(transcript.Turns), readErr)
 			}
-			found = true
+			prompts = append(prompts, transcript.Turns[0].Prompt)
 		}
 	}
-	if !found {
-		t.Fatalf("no separate assignment: %+v", work)
+	slices.Sort(prompts)
+	if !slices.Equal(prompts, []string{"Check the links", "Draft the release notes"}) {
+		t.Fatalf("separate assignments = %q of %+v", prompts, work)
 	}
-	if _, _, retryErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt); retryErr == nil || len(gateway.requests()) != 4 {
+	if _, _, retryErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt); retryErr == nil || len(gateway.requests()) != 6 {
 		t.Fatalf("retry = %v; requests = %d", retryErr, len(gateway.requests()))
 	}
 }

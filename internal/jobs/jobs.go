@@ -64,7 +64,7 @@ const (
 
 var (
 	ErrInvalid       = errors.New("invalid job request")
-	ErrWorkspaceBusy = errors.New("the workspace is in use by an agent run or another job")
+	ErrWorkspaceBusy = errors.New("the workspace is being cleaned up or is receiving files; try again shortly")
 	ErrWorkspace     = errors.New("the workspace cannot be opened")
 	ErrOwnerLost     = errors.New("the job has no owner")
 	ErrActive        = errors.New("the job is still owned; stop it first")
@@ -73,14 +73,6 @@ var (
 	ErrClosed        = errors.New("the job manager is closed")
 	ErrRequestReused = history.ErrJobRequestReused
 )
-
-type BusyError struct{ JobID string }
-
-func (e *BusyError) Error() string {
-	return fmt.Sprintf("job %s is running in the workspace", e.JobID)
-}
-
-func (e *BusyError) Unwrap() error { return ErrWorkspaceBusy }
 
 type Job struct {
 	ID               string
@@ -323,7 +315,7 @@ func (m *Manager) start(ctx context.Context, r Request, requestID, fingerprint s
 		ws, err := localtools.OpenNative(r.Workspace)
 		switch {
 		case errors.Is(err, localtools.ErrBusy):
-			return nil, m.busy(ctx, r.Workspace)
+			return nil, ErrWorkspaceBusy
 		case err != nil:
 			return nil, ErrWorkspace
 		}
@@ -386,19 +378,6 @@ func (m *Manager) start(ctx context.Context, r Request, requestID, fingerprint s
 	h.emit(EventStarted, func(j *Job) { j.State, j.PID, j.StartedAt = StateRunning, pid, time.Now() })
 	go run.supervise(r.Timeout)
 	return h, nil
-}
-
-func (m *Manager) busy(ctx context.Context, workspace string) error {
-	recs, err := m.store.Jobs(ctx, workspace)
-	if err != nil {
-		return ErrWorkspaceBusy // the refusal stands; only its detail is lost
-	}
-	for _, rec := range recs {
-		if !rec.Settled() && rec.Live && rec.RunID == "" {
-			return &BusyError{JobID: rec.ID}
-		}
-	}
-	return ErrWorkspaceBusy
 }
 
 func jobEnv() []string {

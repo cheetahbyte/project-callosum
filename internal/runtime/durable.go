@@ -153,13 +153,12 @@ func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, 
 			ws, err = rt.openWorkspace(passEnv, secrets...)
 		}
 	}
-	d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
 	if errors.Is(err, ErrWorkspace) {
 		if _, retired, readErr := store.RetiredWorkspace(ctx, binding.Workspace); readErr == nil && retired {
 			return nil, ErrWorkspaceRetired
 		}
 	}
-	if err != nil && !d.workspaceBusy {
+	if err != nil {
 		return nil, busyError(ctx, store, binding, *d, err)
 	}
 	return ws, nil
@@ -180,7 +179,6 @@ type admission struct {
 	assistantTriggerID       string
 	sideChat                 bool
 	followUpOf               string
-	workspaceBusy            bool
 	attachments              []attachment.File
 	machine, previousMachine string
 	checkMachine             bool
@@ -233,7 +231,7 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 		d.environment = rt.environment(ctx)
 		d.guidance += projectGuidance(ws, emit)
 	}
-	if ws != nil || d.workspaceBusy {
+	if ws != nil {
 		if d.skills, err = rt.activate(d.Skills, d.assistantChatID != "", emit); err != nil {
 			return err
 		}
@@ -246,17 +244,11 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 			d.assistant.ValidateAvatar = ValidateAvatarJSON
 		}
 	}
-	if d.workspaceBusy {
-		// The tool-less inference path accepts turn-local assistant context,
-		// not agent tool context. The selected skill uses the same labeling.
-		d.assistant.Skills = append(d.assistant.Skills, d.skills...)
-		d.skills = nil
-	}
 	return err
 }
 
 func (d admission) workspaceTools() bool {
-	return d.sideOf == "" && !d.sideChat && !d.workspaceBusy && d.projectSessionReplyTo == ""
+	return d.sideOf == "" && !d.sideChat && d.projectSessionReplyTo == ""
 }
 
 func (d admission) historyPrompt() string {
@@ -433,7 +425,7 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 	if dup != nil {
 		return beginError(dup, d)
 	}
-	return jobBusy(ctx, store, b.Workspace)
+	return err
 }
 
 func beginError(err error, d admission) error {

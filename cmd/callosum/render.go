@@ -21,12 +21,10 @@ func errText(err error) string {
 		return "set CALLOSUM_HOME to a private directory"
 	case errors.Is(err, runtime.ErrDataDirRelative):
 		return "CALLOSUM_HOME must be absolute"
-	case errors.As(err, new(*runtime.JobBusyError)):
-		return err.Error() + "; stop it through its owning host or wait for it to end; nothing was sent"
 	case errors.Is(err, runtime.ErrResponsibilityEnded):
 		return "the responsibility has ended and admits no new work; nothing was recorded or sent"
 	case errors.Is(err, runtime.ErrWorkspaceBusy):
-		return "another Callosum agent run is using this directory; wait for it to finish (ask, steer or a follow-up to that run still work); nothing was sent"
+		return err.Error() + "; nothing was sent"
 	}
 	return err.Error()
 }
