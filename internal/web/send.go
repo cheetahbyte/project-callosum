@@ -29,6 +29,10 @@ func (a adapter) send(w http.ResponseWriter, r *http.Request) {
 		a.startConversation(ctx, w, r)
 		return
 	}
+	if id, ok := between(r.URL.Path, "/api/assistants/", "/chat"); ok {
+		a.sendAssistantChat(ctx, w, r, id)
+		return
+	}
 	if id, ok := between(r.URL.Path, "/api/runs/", "/steer"); ok {
 		a.steer(ctx, w, r, id)
 		return
@@ -54,10 +58,17 @@ func between(path, prefix, suffix string) (string, bool) {
 
 func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ConversationID string `json:"conversation_id"`
-		ExpectedRunID  string `json:"expected_run_id"`
-		Prompt         string `json:"prompt"`
-		RequestID      string `json:"request_id"`
+		ConversationID string   `json:"conversation_id"`
+		ExpectedRunID  string   `json:"expected_run_id"`
+		Prompt         string   `json:"prompt"`
+		RequestID      string   `json:"request_id"`
+		Upstream       string   `json:"upstream"`
+		Model          string   `json:"model"`
+		Effort         string   `json:"effort"`
+		ReadOnly       bool     `json:"read_only"`
+		Skills         []string `json:"skills"`
+		Attachments    []string `json:"attachments"`
+		MCPServers     []string `json:"mcp_servers"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -67,16 +78,30 @@ func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter
 		return
 	}
 	a.dispatch(ctx, w, wire.StartRequest{
-		ConversationID: body.ConversationID, ExpectedRunID: body.ExpectedRunID, Prompt: body.Prompt, RequestID: body.RequestID, Questions: true,
+		ConversationID: body.ConversationID, ExpectedRunID: body.ExpectedRunID, Prompt: body.Prompt, RequestID: body.RequestID,
+		Upstream: body.Upstream, Model: body.Model, Effort: body.Effort,
+		ReadOnly: body.ReadOnly, Skills: body.Skills, Attachments: body.Attachments, MCPServers: body.MCPServers,
+		Retain: true, Background: !body.ReadOnly, Questions: true,
 	})
 }
 
 func (a adapter) startConversation(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ProjectID string `json:"project_id"`
-		Prompt    string `json:"prompt"`
-		RequestID string `json:"request_id"`
-		Worktree  bool   `json:"worktree"`
+		ProjectID   string   `json:"project_id"`
+		Prompt      string   `json:"prompt"`
+		RequestID   string   `json:"request_id"`
+		Worktree    bool     `json:"worktree"`
+		Branch      string   `json:"branch"`
+		Revision    string   `json:"revision"`
+		Name        string   `json:"name"`
+		Machine     string   `json:"machine"`
+		Upstream    string   `json:"upstream"`
+		Model       string   `json:"model"`
+		Effort      string   `json:"effort"`
+		ReadOnly    bool     `json:"read_only"`
+		Skills      []string `json:"skills"`
+		Attachments []string `json:"attachments"`
+		MCPServers  []string `json:"mcp_servers"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -92,7 +117,13 @@ func (a adapter) startConversation(ctx context.Context, w http.ResponseWriter, r
 	}
 	for _, item := range view.Threads {
 		if item.ProjectID == body.ProjectID && item.ProjectPath != "" {
-			a.dispatch(ctx, w, wire.StartRequest{Workspace: item.ProjectPath, Prompt: body.Prompt, RequestID: body.RequestID, Worktree: body.Worktree, Questions: true})
+			a.dispatch(ctx, w, wire.StartRequest{
+				Workspace: item.ProjectPath, Prompt: body.Prompt, RequestID: body.RequestID,
+				Worktree: body.Worktree, Branch: body.Branch, Revision: body.Revision, Name: body.Name, Machine: body.Machine,
+				Upstream: body.Upstream, Model: body.Model, Effort: body.Effort,
+				ReadOnly: body.ReadOnly, Skills: body.Skills, Attachments: body.Attachments, MCPServers: body.MCPServers,
+				Retain: true, Background: !body.ReadOnly && body.Machine == "", Questions: true,
+			})
 			return
 		}
 	}

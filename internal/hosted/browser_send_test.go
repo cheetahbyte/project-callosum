@@ -65,6 +65,12 @@ func TestBrowserStartsTheProjectToSend(t *testing.T) {
 		t.Error("a new chat continued the old one")
 	}
 	collectAll(ctx, t, at.c, started.Run.RunID, client.Latest())
+	rt := at.env.runtime(runtime.Seams{})
+	for _, id := range []string{sent.Run.RunID, started.Run.RunID} {
+		if run, err := rt.ReadRun(ctx, id); err != nil || !run.Run.Retained {
+			t.Errorf("browser run %s retained = %+v, %v", id, run.Run.Retained, err)
+		}
+	}
 	fresh["project_id"] = "dir-unknown"
 	browserCall[wire.ErrorResponse](t, b, http.MethodPost, "/api/start", fresh, http.StatusNotFound)
 	e.wantModelRequests(3)

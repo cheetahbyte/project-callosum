@@ -14,6 +14,26 @@ export const Threads = type({
   }).array(),
 })
 
+const Work = type({
+  project_id: 'string', project_name: 'string', workspace: 'string',
+  conversation_id: 'string', run_id: 'string', outcome: 'string',
+})
+
+export const Assistants = type({
+  version: '1',
+  assistants: type({
+    id: 'string', name: 'string', avatar: {
+      color: 'string', 'shape?': 'string', 'material?': 'string', 'version?': 'number', 'id?': 'string', 'name?': 'string',
+      'body?': { path: 'string' }, 'eyes?': { x: 'number', y: 'number', spacing: 'number', scale: 'number' },
+      'palette?': 'Record<string, string>',
+      'features?': type({ id: 'string', path: 'string', fill: 'string', 'raise?': 'number' }).array(),
+      'mouth?': { x: 'number', y: 'number', width: 'number' },
+    },
+    'chat?': { id: 'string', state: 'string', 'progress?': { 'tool?': 'string' } },
+    'work?': Work.array(),
+  }).array(),
+})
+
 export const Thread = type({
   version: '1',
   id: 'string',
@@ -21,6 +41,8 @@ export const Thread = type({
     run_id: 'string',
     prompt: 'string',
     'notification?': 'boolean',
+    'project_session_reply?': 'boolean',
+    'project_work?': Work.array(),
     outcome: 'string',
     answer: 'string',
     steering: type({ state: 'string', content: 'string', 'notification?': 'boolean' }).array(),
@@ -50,6 +72,21 @@ export const Questions = type({
     'recommended?': 'string',
     'reason?': 'string',
   }).array(),
+})
+
+export const Models = type({
+  version: '1',
+  upstreams: 'string[]',
+  models: type({
+    upstream: 'string',
+    id: 'string',
+    efforts: 'string[]',
+  }).array(),
+  'default?': {
+    'upstream?': 'string',
+    'model?': 'string',
+    'effort?': 'string',
+  },
 })
 
 const Started = type({ run: { run_id: 'string', conversation_id: 'string' } })
@@ -87,6 +124,12 @@ export const getThread = async (id: string, signal?: AbortSignal) => read(Thread
 
 export const getQuestions = async (signal?: AbortSignal) => read(Questions(await (await get('/questions', signal)).json()))
 
+export const getAssistants = async (signal?: AbortSignal) => read(Assistants(await (await get('/assistants', signal)).json()))
+
+export const getAssistantChat = async (id: string, signal?: AbortSignal) => read(Thread(await (await get(`/assistants/${encodeURIComponent(id)}/chat`, signal)).json()))
+
+export const getModels = async (signal?: AbortSignal) => read(Models(await (await get('/models', signal)).json()))
+
 export type Post = { path: string; body: object }
 
 export const post = async ({ path, body }: Post): Promise<unknown> =>
@@ -121,4 +164,23 @@ export async function readRun(id: string, signal: AbortSignal, onChange: (run: R
     for (const line of lines) if (line) run = applyFrame(run, read(Frame(JSON.parse(line))))
     onChange(run)
   }
+}
+
+export function messagePost(
+  target: { conversationId: string; assistantId?: string; runId?: string; running: boolean },
+  text: string,
+  requestId: string,
+  model?: { upstream?: string; model?: string; effort?: string },
+): Post | undefined {
+  const { conversationId, assistantId, runId, running } = target
+  const extra = {
+    ...(model?.upstream ? { upstream: model.upstream } : {}),
+    ...(model?.model ? { model: model.model } : {}),
+    ...(model?.effort ? { effort: model.effort } : {}),
+  }
+  if (assistantId && !running) return { path: `/assistants/${encodeURIComponent(assistantId)}/chat`, body: { request_id: requestId, prompt: text, ...extra } }
+  if (!runId) return
+  return running
+    ? { path: `/runs/${encodeURIComponent(runId)}/steer`, body: { request_id: requestId, message: text } }
+    : { path: '/continue', body: { request_id: requestId, conversation_id: conversationId, expected_run_id: runId, prompt: text, ...extra } }
 }

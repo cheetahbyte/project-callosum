@@ -166,7 +166,7 @@ func (e *events) accepted(t *testing.T) runtime.Accepted {
 }
 
 var (
-	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
+	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback", "discover_models"}
 	leadTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
 	rootTools  = append(append([]string(nil), leadTools...), "attach_file")
 )

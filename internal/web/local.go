@@ -23,6 +23,9 @@ var (
 )
 
 type Source interface {
+	Assistants(ctx context.Context) (runtime.AssistantsView, error)
+	AssistantChat(ctx context.Context, id string) (runtime.ConversationView, error)
+	LocalChat(ctx context.Context, req wire.LocalChatRequest) (wire.StartResponse, error)
 	ProjectThreads(ctx context.Context) (runtime.ProjectThreadsView, error)
 	Thread(ctx context.Context, id string) (runtime.ConversationView, error)
 	Conversation(ctx context.Context, id string) (wire.Snapshot, error)
@@ -32,6 +35,7 @@ type Source interface {
 	Cancel(ctx context.Context, runID string) (wire.Snapshot, error)
 	Questions(ctx context.Context) (runtime.UserQuestionsView, error)
 	Answer(ctx context.Context, id string, answer runtime.UserAnswer) error
+	Models(ctx context.Context) (runtime.ModelCatalog, error)
 }
 
 type Launch func(ctx context.Context, workspace string) error
@@ -144,6 +148,10 @@ func (l local) Cancel(ctx context.Context, runID string) (wire.Snapshot, error) 
 
 func (l local) Questions(ctx context.Context) (runtime.UserQuestionsView, error) {
 	return l.rt.ReadUserQuestions(ctx)
+}
+
+func (l local) Models(ctx context.Context) (runtime.ModelCatalog, error) {
+	return l.rt.ModelCatalog(ctx), nil
 }
 
 func (l local) Answer(ctx context.Context, id string, answer runtime.UserAnswer) error {

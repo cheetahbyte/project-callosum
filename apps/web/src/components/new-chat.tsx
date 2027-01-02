@@ -21,8 +21,9 @@ export function NewChat({ projectId, store }: { projectId?: string; store: Store
           value={store.drafts.new ?? ''}
           onChange={text => store.setDraft('new', text)}
           onSend={text => store.create(text, project?.id, !!project?.worktrees && separate)}
+          catalog={store.catalog}
           choice={store.choices.new ?? {}}
-          onChoose={store.sample ? choice => store.choose('new', choice) : undefined}
+          onChoose={store.catalog.models.length > 0 ? choice => store.choose('new', choice) : undefined}
           disabled={!ready}
           busy={store.busy}
           placeholder={!store.online ? `${store.host} is offline` : ready ? 'Describe a task' : 'Run callosum in a project folder first'}

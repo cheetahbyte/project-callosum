@@ -196,7 +196,7 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 	model := opt.Model
 	model.Upstream, model.Model, model.Effort = "", "", ""
 	result, err := New(options).Run(workCtx, Request{
-		Prompt: next.message, Model: model, Conversation: next.work.ConversationID,
+		Prompt: next.message, Model: model, Conversation: next.work.ConversationID, Retain: true, Background: true,
 		projectTurnWorkID: next.workID, continuationReport: next.report,
 		NextTurn: true, ExpectedRunID: next.run, assistantProfileID: c.assistant,
 		questionRoute: questionRoute{opt.Questions, source.ConversationID, c.assistant, next.work.ProjectName},

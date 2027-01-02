@@ -93,7 +93,7 @@ func TestSkillIsActivatedForOneRunOnly(t *testing.T) {
 	if strings.Contains(first.System, "PROJECT-REVIEW-RULE") {
 		t.Error("the project copy of a shadowed skill was sent")
 	}
-	if names := toolNames(first); !slices.Equal(names, rootTools) {
+	if names := toolNames(first); !slices.Equal(names, append(slices.Clone(rootTools), "load_skill")) {
 		t.Errorf("skills changed the tools: %v", names)
 	}
 	var reported []string
@@ -114,7 +114,7 @@ func TestSkillIsActivatedForOneRunOnly(t *testing.T) {
 		t.Fatalf("continue: %+v, %v", res, err)
 	}
 	second := h.gateway.requests()[1]
-	if strings.Contains(second.System, "skill") || len(seen.of(runtime.EventSkill)) != 0 {
+	if strings.Contains(second.System, "<skill ") || strings.Contains(second.System, "TIDY-RULE") || strings.Contains(second.System, "USER-REVIEW-RULE") || len(seen.of(runtime.EventSkill)) != 0 {
 		t.Errorf("the continuation reactivated a skill: %q", second.System)
 	}
 	for _, m := range second.Messages {

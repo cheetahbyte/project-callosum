@@ -53,13 +53,16 @@ export function Conversation({
   const waiting = store.online && chat.status === 'running' && (chat.working ?? (!(last?.type === 'command' && last.status === 'running') && !(last?.type === 'text' && last.streaming && last.text)))
   const older = !!chat.older?.length
 
+  const work = waiting && chat.blocks.find(block => block.type === 'work' && block.current)
   const rows: Row[] = []
   if (starter && !older) rows.push({ id: 'starter', type: 'starter' })
   chat.blocks.forEach((block, index) => {
-    if (block.type === 'text' && !block.text) return
+    if (block === work || (block.type === 'text' && !block.text)) return
     rows.push({ id: block.id, type: 'block', block, previous: chat.blocks[index - 1] ?? chat.older?.at(-1) })
   })
-  if (waiting) rows.push({ id: 'waiting', type: 'waiting' })
+  if (work && work.type === 'work') {
+    rows.push({ id: work.id, type: 'block', block: { ...work, busy: true, label: store.stopping ? 'Stopping' : 'Working' } })
+  } else if (waiting) rows.push({ id: 'waiting', type: 'waiting' })
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -141,7 +144,7 @@ export function Conversation({
                   <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="flex flex-col">
                     {row.type === 'starter' && starter && (
                       <button onClick={() => store.open(starter.id)} className="mb-2 flex items-center gap-1.5 self-end text-xs text-muted-foreground hover:text-foreground">
-                        <Face id={starter.id} className="size-5" />
+                        <Face assistant={starter} className="size-5" />
                         From {starter.name}
                       </button>
                     )}
@@ -187,7 +190,7 @@ export function Conversation({
         ))}
         {store.notice && <p role="alert" className="relative px-4 pb-3 text-sm text-destructive">{store.notice}</p>}
         {chat.question ? (
-          <QuestionCard question={chat.question} assistantId={chat.assistantId} disabled={!store.online || store.busy} onAnswer={text => store.answer(chat.id, text)} />
+          <QuestionCard question={chat.question} assistant={store.assistants.find(item => item.id === chat.assistantId)} disabled={!store.online || store.busy} onAnswer={text => store.answer(chat.id, text)} />
         ) : (
           <Composer
             value={store.drafts[chat.id] ?? ''}
@@ -202,8 +205,9 @@ export function Conversation({
             busy={store.busy}
             queues={store.sample}
             accent={store.assistants.find(item => item.id === chat.assistantId)?.color}
+            catalog={store.catalog}
             choice={store.choices[chat.id] ?? {}}
-            onChoose={store.sample ? choice => store.choose(chat.id, choice) : undefined}
+            onChoose={store.catalog.models.length > 0 ? choice => store.choose(chat.id, choice) : undefined}
             placeholder={chat.status === 'running' ? 'Add to this run' : chat.kind === 'assistant' ? `Message ${chat.title}` : 'Ask for a change'}
           />
         )}

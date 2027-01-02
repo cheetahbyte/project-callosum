@@ -14,7 +14,7 @@ import (
 // agentTools are the tools every agent run is offered (ADR 0011); a
 // delegated lead is offered leadTools and a durable root durableTools.
 var (
-	agentTools   = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
+	agentTools   = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback", "discover_models"}
 	leadTools    = append(slices.Clone(agentTools), "delegate", "delegation_result")
 	durableTools = append(slices.Clone(leadTools), "attach_file")
 )

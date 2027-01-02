@@ -13,7 +13,7 @@ export function ActivityPanel({ assistant, chat, chats, online, onOpen, classNam
   const running = chats.filter(item => item.startedBy === assistant.id && item.status === 'running')
   return (
     <aside aria-label={`${assistant.name}'s activity`} className={cn('overflow-y-auto px-4 pt-14 pb-8', className)}>
-      <Face live id={assistant.id} state={!online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face mx-auto size-20" />
+      <Face live assistant={assistant} state={!online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face mx-auto size-20" />
       <h2 className="mt-3 text-center text-xl font-semibold tracking-tight">{assistant.name}</h2>
       {!online && <p className="mt-1 text-center text-xs text-muted-foreground">Showing what was last seen</p>}
       <Tabs defaultValue="activity" className="mt-5 gap-7">
@@ -27,13 +27,13 @@ export function ActivityPanel({ assistant, chat, chats, online, onOpen, classNam
           )}
           {running.length > 0 && (
             <Group title="In progress">
-              {running.map(item => <Row key={item.id} mark={<Spinner className="size-3.5" />} title={item.title} detail="Running the test" onClick={() => onOpen(item.id)} />)}
+              {running.map(item => <Row key={item.id} mark={<Spinner className="size-3.5" />} title={item.title} detail={item.preview ?? 'Working'} onClick={() => onOpen(item.id)} />)}
             </Group>
           )}
           <Group title="Done">
-            {assistant.done.map(item => (
+            {assistant.done.map((item, index) => (
               <Row
-                key={item.title}
+                key={`${item.title}:${index}`}
                 mark={<span className="grid size-3.5 place-items-center rounded-full bg-foreground/25 text-background"><CheckIcon className="size-2.5" /></span>}
                 title={item.title}
                 detail={item.detail}
@@ -42,7 +42,7 @@ export function ActivityPanel({ assistant, chat, chats, online, onOpen, classNam
           </Group>
         </TabsContent>
         <TabsContent value="memory">
-          <ul className="space-y-3 px-2 text-sm leading-relaxed">{assistant.memory.map(item => <li key={item}>{item}</li>)}</ul>
+          <ul className="space-y-3 px-2 text-sm leading-relaxed">{assistant.memory.length ? assistant.memory.map(item => <li key={item}>{item}</li>) : <li className="text-muted-foreground">Memory is not shown here yet.</li>}</ul>
         </TabsContent>
       </Tabs>
     </aside>

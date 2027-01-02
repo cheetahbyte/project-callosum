@@ -74,6 +74,7 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
       return (
         <Collapsible className={gap} open={expanded} onOpenChange={onExpand}>
           <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground">
+            {block.busy && <Spinner />}
             {block.label}
             <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
           </CollapsibleTrigger>
@@ -114,7 +115,7 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
           {session.status === 'running' ? <Spinner /> : <FolderIcon className="size-4 text-muted-foreground" />}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{session.title}</span>
-            <span className="block text-xs text-muted-foreground">project-callosum · {session.status === 'running' ? 'running' : 'finished'}</span>
+            <span className="block text-xs text-muted-foreground">{session.projectId ? 'Project work' : 'Work'} · {session.status === 'running' ? 'running' : 'finished'}</span>
           </span>
           <ChevronRightIcon className="size-4 text-muted-foreground" />
         </button>

@@ -28,6 +28,8 @@ func TestModelCatalogWithoutTarget(t *testing.T) {
 			http.Error(w, "private details", http.StatusServiceUnavailable)
 		case "/v1/info?upstream=c":
 			_, _ = fmt.Fprint(w, `{"models":[{"id":"one"}]}`)
+		case "/v1/preferences":
+			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Errorf("unexpected request %s", r.URL)
 		}

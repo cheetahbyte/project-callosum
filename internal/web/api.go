@@ -28,42 +28,57 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 		a.send(w, r)
 		return
 	}
+	if r.Method != http.MethodGet {
+		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), readLimit)
 	defer cancel()
 	switch {
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, conversationPath):
-		id := strings.TrimPrefix(r.URL.Path, conversationPath)
-		if !fullID(id) {
-			problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Enter a full conversation ID.")
-			return
+	case r.URL.Path == "/api/assistants":
+		v, err := a.source.Assistants(ctx)
+		writeResult(w, v, err)
+	case strings.HasPrefix(r.URL.Path, "/api/assistants/"):
+		if id, ok := between(r.URL.Path, "/api/assistants/", "/chat"); ok {
+			a.assistantChat(ctx, w, id)
+		} else {
+			problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 		}
-		snap, err := a.source.Conversation(ctx, id)
-		if err != nil {
-			upstreamError(w, err, false)
-			return
-		}
-		writeJSON(w, http.StatusOK, snap)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/info":
+	case strings.HasPrefix(r.URL.Path, conversationPath):
+		a.conversation(ctx, w, strings.TrimPrefix(r.URL.Path, conversationPath))
+	case r.URL.Path == "/api/info":
 		writeJSON(w, http.StatusOK, a.info)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/threads":
-		view, err := a.source.ProjectThreads(ctx)
-		if err != nil {
-			upstreamError(w, err, false)
-			return
-		}
-		writeJSON(w, http.StatusOK, view)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, threadPath):
+	case r.URL.Path == "/api/threads":
+		v, err := a.source.ProjectThreads(ctx)
+		writeResult(w, v, err)
+	case strings.HasPrefix(r.URL.Path, threadPath):
 		a.thread(ctx, w, strings.TrimPrefix(r.URL.Path, threadPath))
-	case r.Method == http.MethodGet && r.URL.Path == "/api/questions":
-		view, err := a.source.Questions(ctx)
-		if err != nil {
-			upstreamError(w, err, false)
-			return
-		}
-		writeJSON(w, http.StatusOK, view)
+	case r.URL.Path == "/api/questions":
+		v, err := a.source.Questions(ctx)
+		writeResult(w, v, err)
+	case r.URL.Path == "/api/models":
+		v, err := a.source.Models(ctx)
+		writeResult(w, v, err)
 	default:
 		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 	}
+}
+
+func (a adapter) conversation(ctx context.Context, w http.ResponseWriter, id string) {
+	if !fullID(id) {
+		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Enter a full conversation ID.")
+		return
+	}
+	snap, err := a.source.Conversation(ctx, id)
+	writeResult(w, snap, err)
+}
+
+func writeResult(w http.ResponseWriter, body any, err error) {
+	if err != nil {
+		upstreamError(w, err, false)
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
@@ -76,11 +91,7 @@ func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
 		upstreamError(w, err, false)
 		return
 	}
-	for _, turn := range view.Turns {
-		for i := range turn.Attachments {
-			turn.Attachments[i].Path = ""
-		}
-	}
+	hideAttachmentPaths(view)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -118,6 +129,8 @@ func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 		problem(w, http.StatusConflict, wire.CodeConversationBusy, "Nothing was sent: "+hostMessage(err))
 	case client.IsCode(err, wire.CodeRequestConflict):
 		problem(w, http.StatusConflict, wire.CodeRequestConflict, "That request ID was already used. Nothing was started.")
+	case client.IsCode(err, wire.CodeUnknownAssistant):
+		problem(w, http.StatusNotFound, wire.CodeUnknownAssistant, "No such assistant.")
 	case client.IsCode(err, wire.CodeUnknownConversation), client.IsCode(err, wire.CodeUnknownRun):
 		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation.")
 	case client.IsCode(err, wire.CodeNotOwner):

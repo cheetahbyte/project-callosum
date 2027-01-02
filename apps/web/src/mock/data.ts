@@ -2,7 +2,7 @@ type Content =
   | { type: 'time'; label: string }
   | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean; files?: string[] }
   | { type: 'notice'; label: string; text: string }
-  | { type: 'work'; label: string; steps: string[] }
+  | { type: 'work'; current?: boolean; busy?: boolean; label: string; steps: string[] }
   | { type: 'diff'; patch: string }
   | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }
   | { type: 'session'; chatId: string }
@@ -61,6 +61,7 @@ type SampleSubagent = Omit<Subagent, 'blocks'> & { blocks: Content[] }
 type Sample = Omit<Chat, 'blocks' | 'subagents'> & { blocks: Content[]; subagents?: SampleSubagent[] }
 
 export type Assistant = {
+  face?: { definition: import('@orbiq-one/bot-mascot/mount').AvatarDefinition; material?: string }
   id: string
   name: string
   color: string
@@ -104,11 +105,15 @@ export const effortNames = { off: 'Off', minimal: 'Minimal', low: 'Low', medium:
 
 export type Effort = keyof typeof effortNames
 
-export type ModelChoice = { model?: string; effort?: Effort }
+export type ModelOption = { upstream?: string; name: string; efforts: Effort[]; standard?: Effort }
+
+export type ModelChoice = { upstream?: string; model?: string; effort?: Effort }
+
+export type ModelCatalog = { models: ModelOption[]; defaultModel?: { upstream?: string; model?: string; effort?: Effort } }
 
 export const accountModel = 'Opus 5.6'
 
-export const models: { name: string; efforts: Effort[]; standard?: Effort }[] = [
+export const models: ModelOption[] = [
   { name: 'Opus 5.6', efforts: ['off', 'low', 'medium', 'high', 'xhigh'], standard: 'medium' },
   { name: 'Sonnet 5.6', efforts: ['off', 'low', 'medium', 'high'], standard: 'medium' },
   { name: 'Haiku 5.5', efforts: ['off', 'low', 'medium'], standard: 'low' },
@@ -346,6 +351,7 @@ const samples: Sample[] = [
       { type: 'time', label: 'Today 08:08' },
       { type: 'text', from: 'you', text: 'Are the release notes ready to publish?' },
       { type: 'text', from: 'assistant', text: "Almost. I'm checking every entry against the merged changes first." },
+      { type: 'work', current: true, label: 'Release checks', steps: ['Read CHANGELOG.md', 'Compared release notes with merged changes'] },
     ],
   },
   {

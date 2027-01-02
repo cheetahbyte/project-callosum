@@ -1,5 +1,5 @@
-import type { Block, Project, Question } from '@/mock/data'
-import type { Questions, Run, Threads as List, Turn } from './api'
+import type { Assistant, Block, Chat, Project, Question } from '@/mock/data'
+import type { Assistants, Questions, Run, Threads as List, Turn } from './api'
 
 type Threads = typeof List.infer.threads
 
@@ -85,7 +85,7 @@ export function toBlocks(turns: Turn[], run?: Run): Block[] {
     const live = index === turns.length - 1 && turn.outcome === 'unfinished' ? run : undefined
     const outcome = live?.outcome ?? turn.outcome
     const blocks: Block[] = []
-    if (turn.prompt.trim() && turn.notification) blocks.push({ id: id('prompt'), ...notice(turn.prompt) })
+    if (turn.prompt.trim() && (turn.notification || turn.project_session_reply)) blocks.push({ id: id('prompt'), ...notice(turn.prompt) })
     else if (turn.prompt.trim()) blocks.push({ id: id('prompt'), type: 'text', from: 'you', text: turn.prompt, files: turn.attachments?.map(file => file.name) })
     turn.steering.forEach((item, position) => {
       if (!item.content) return
@@ -96,6 +96,7 @@ export function toBlocks(turns: Turn[], run?: Run): Block[] {
       blocks.push({
         id: id('work'),
         type: 'work',
+        current: index === turns.length - 1 && outcome === 'unfinished',
         label: turn.elapsed_ms ? `Worked for ${duration(turn.elapsed_ms)}` : 'Work so far',
         steps: turn.activity_summary.map(item => [
           `${tools[item.tool] ?? item.tool.replaceAll('_', ' ')} × ${item.count}`,
@@ -107,9 +108,43 @@ export function toBlocks(turns: Turn[], run?: Run): Block[] {
     sections(live ? live.text : turn.answer, live ? [] : turn.commentary_ends).forEach((text, position) => {
       if (text) blocks.push({ id: id(`text:${position}`), type: 'text', from: 'assistant', text, streaming: outcome === 'unfinished' })
     })
+    for (const work of turn.project_work ?? []) if (work.conversation_id) blocks.push({ id: id(`work:${work.run_id}`), type: 'session', chatId: work.conversation_id })
     if (turn.changed_paths?.length) blocks.push({ id: id('changes'), type: 'changes', paths: turn.changed_paths })
     const end = ending(outcome, turn.failure)
     if (end) blocks.push({ id: id('end'), ...end })
     return blocks
   })
+}
+
+import { runtimeFace } from '@/mascots/runtime'
+
+export function toAssistants(items: typeof Assistants.infer.assistants): Assistant[] {
+  return items.map(item => ({
+    id: item.id, name: item.name, color: /^#[0-9a-f]{6}$/i.test(item.avatar.color) ? item.avatar.color : '#7f9fe0',
+    face: { definition: runtimeFace(item), material: item.avatar.material },
+    memory: [],
+    done: [...new Map((item.work ?? []).map(work => [work.conversation_id, work])).values()].filter(work => work.outcome === 'completed').map(work => ({ title: work.project_name, detail: 'Completed' })),
+  }))
+}
+
+export function assistantChats(items: typeof Assistants.infer.assistants, threads: Threads, questions: typeof Questions.infer.questions = []): Chat[] {
+  const linked = new Map<string, Chat>()
+  const chats = items.map((item): Chat => {
+    for (const work of item.work ?? []) {
+      if (!work.conversation_id) continue
+      const thread = threads.find(thread => thread.id === work.conversation_id)
+      linked.set(work.conversation_id, {
+        id: work.conversation_id, title: thread?.title ?? work.project_name, kind: 'coding',
+        projectId: work.project_id, startedBy: item.id,
+        status: work.outcome === 'running' ? 'running' : work.outcome === 'failed' ? 'failed' : 'idle',
+        preview: thread?.progress?.tool, question: questions.filter(question => question.coding_conversation_id === work.conversation_id).map(toQuestion)[0], queue: [], blocks: [],
+      })
+    }
+    return {
+      id: item.id, title: item.name, kind: 'assistant', assistantId: item.id,
+      status: item.chat?.state === 'unfinished' ? 'running' : item.chat?.state === 'failed' ? 'failed' : 'idle',
+      preview: item.chat?.progress?.tool ?? 'Working', question: questions.filter(question => question.conversation_id === item.chat?.id).map(toQuestion)[0], queue: [], blocks: [],
+    }
+  })
+  return [...chats, ...linked.values()]
 }

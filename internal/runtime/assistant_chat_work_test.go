@@ -143,6 +143,10 @@ func TestAssistantChatStartsWorkInTwoProjectsAndReportsEachBack(t *testing.T) {
 	if err != nil || len(view.Turns) != 3 {
 		t.Fatalf("reloaded chat: %+v, %v", view, err)
 	}
+	listed, listErr := runtime.New(runtime.Options{DataDir: s.data, Workspace: s.data}).ReadAssistants(t.Context())
+	if listErr != nil || len(listed.Assistants) != 1 || listed.Assistants[0].Chat == nil || listed.Assistants[0].Chat.ID != view.ID || listed.Assistants[0].Chat.State != "completed" || len(listed.Assistants[0].Work) != 2 {
+		t.Fatalf("reloaded assistant activity = %+v, %v", listed, listErr)
+	}
 	work := view.Turns[0].ProjectWork
 	if len(work) != 2 || work[0].ProjectName != "cortex" || work[1].ProjectName != "crumble" || work[0].Outcome != "completed" || work[1].Outcome != "completed" {
 		t.Fatalf("project work = %+v", work)
@@ -268,6 +272,11 @@ func TestAssistantChatKeepsTalkingWhileWorkRunsAndReportsOnce(t *testing.T) {
 		first <- err
 	}()
 	<-working
+	listed, listErr := runtime.New(runtime.Options{DataDir: s.data, Workspace: s.data}).ReadAssistants(t.Context())
+	if listErr != nil || len(listed.Assistants) != 1 || listed.Assistants[0].Chat == nil || listed.Assistants[0].Chat.State != "completed" || len(listed.Assistants[0].Work) != 1 || listed.Assistants[0].Work[0].Outcome != "running" {
+		close(release)
+		t.Fatalf("live assistant activity = %+v, %v", listed, listErr)
+	}
 	result, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "When is my dentist appointment?", runtime.AgentRunOptions{Model: gateway.model()})
 	close(release)
 	if err != nil || result.FinalReply != "Thursday at 14:30." {
@@ -452,8 +461,8 @@ func TestAssistantRunsOfferEverySkillOnDemand(t *testing.T) {
 		t.Fatal(err)
 	}
 	direct := gateway.requests()[before]
-	if strings.Contains(direct.System, "available_skills") || slices.Contains(toolNames(direct), "load_skill") {
-		t.Fatal("direct work without an assistant should not get the skill library")
+	if !strings.Contains(direct.System, "available_skills") || !slices.Contains(toolNames(direct), "load_skill") {
+		t.Fatal("direct work should get the skill library")
 	}
 }
 
@@ -657,6 +666,11 @@ func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
 			return answer("Changelog finished")
 		case strings.HasSuffix(last, "User message:\nForeign control"):
 			return calls(callBlock("foreign", "coding_chat", controlArgs("status", "", "")))
+		case strings.Contains(last, "Changelog finished"):
+			return answer("Reported continuation")
+		}
+		if got := resultOf(req, "next"); got != "" {
+			return answer("Continuation requested")
 		}
 		if resultOf(req, "status") != "" {
 			for id, want := range map[string]string{"links": work.ConversationID, "status": `"state":"active","operation":"ask_user"`, "steer": "Steering saved", "wrong": "not the coding chat's live turn", "interrupt": "Interrupt requested"} {
@@ -671,12 +685,6 @@ func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
 				t.Errorf("foreign status = %q", got)
 			}
 			return answer("Not linked")
-		}
-		if got := resultOf(req, "next"); got != "" {
-			return answer("Continuation requested")
-		}
-		if strings.Contains(lastText(req), "Changelog finished") {
-			return answer("Reported continuation")
 		}
 		return original(n, req)
 	}

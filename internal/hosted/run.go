@@ -228,8 +228,11 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		ordinaryLocal := requestid.Key(ctx, start.RequestID) == start.RequestID && target.project == "" && target.assistant == ""
-		req.Model.Activity = ordinaryLocal || target.localChat
+		req.Model.Activity = true
 		observe := h.durableObserver(r, target, ordinaryLocal, obs)
+		scheduleTitle := func(task func(context.Context)) {
+			h.backgroundWork(func() { task(h.base) })
+		}
 		if target.localChat {
 			var cleanup func()
 			observe, cleanup = h.withCommands(observe)
@@ -239,12 +242,12 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 			return rt.RunQueuedMessage(ctx, *target.queued, observe)
 		}
 		if target.projectChat {
-			_, result, err := rt.ProjectAgentChat(ctx, target.project, target.assistant, prompt, runtime.AgentRunOptions{ID: start.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Questions: target.questions, Observe: observe})
+			_, result, err := rt.ProjectAgentChat(ctx, target.project, target.assistant, prompt, runtime.AgentRunOptions{ID: start.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Questions: target.questions, ScheduleTitle: scheduleTitle, Observe: observe})
 			return result, err
 		}
 		if target.project != "" {
 			_, result, err := rt.AgentTurn(ctx, target.project, target.assistant, req.Conversation, prompt, runtime.AgentRunOptions{
-				ID: req.RequestID, Model: req.Model, ExpectedRunID: req.ExpectedRunID, Observe: observe,
+				ID: req.RequestID, Model: req.Model, ExpectedRunID: req.ExpectedRunID, ScheduleTitle: scheduleTitle, Observe: observe,
 			})
 			return result, err
 		}
@@ -259,9 +262,7 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 		if err != nil {
 			return inference.Result{}, err
 		}
-		req.ScheduleTitle = func(task func(context.Context)) {
-			h.backgroundWork(func() { task(h.base) })
-		}
+		req.ScheduleTitle = scheduleTitle
 		return runner.Run(ctx, req, observe)
 	}
 }

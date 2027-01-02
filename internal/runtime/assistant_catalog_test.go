@@ -172,8 +172,8 @@ func TestDiscoveredPairCanStartWorkAndDelegate(t *testing.T) {
 				callBlock("work", "start_work", fmt.Sprintf(`{"project":"crumble","instructions":"Check the project","upstream":%q,"model":%q,"effort":%q}`, m.Upstream, m.Model, m.Efforts[0])),
 				callBlock("child", "delegate", fmt.Sprintf(`{"brief":"Check as a delegate","upstream":%q,"model":%q,"effort":%q}`, m.Upstream, m.Model, m.Efforts[0])))
 		default:
-			if slices.Contains(toolNames(req), "discover_models") && req.Model == "family/selectable" {
-				t.Error("discovery unexpectedly offered outside main chat")
+			if req.Model == "family/selectable" && !slices.Contains(toolNames(req), "discover_models") {
+				t.Error("discovery not offered outside main chat")
 			}
 			return answer("Done")
 		}

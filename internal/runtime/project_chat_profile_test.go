@@ -78,6 +78,9 @@ func TestProjectAgentChatReloadsProfileWithoutReplayingIt(t *testing.T) {
 	if err != nil || len(transcript.Turns) != 3 || transcript.Turns[0].Prompt != "first" || transcript.Turns[1].Prompt != "second" || transcript.Turns[2].Prompt != "third" {
 		t.Fatalf("profile altered chat transcript: %+v, %v", transcript, err)
 	}
+	if run, err := h.rt.ReadRun(t.Context(), transcript.Turns[0].RunID); err != nil || !run.Run.Retained {
+		t.Fatalf("project chat run retained = %v, %v", run.Run.Retained, err)
+	}
 }
 
 func TestProjectAgentChatChecksProfileAgainstContextBeforeAcceptance(t *testing.T) {

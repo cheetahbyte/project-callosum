@@ -48,7 +48,7 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
               return (
                 <SidebarMenuItem key={assistant.id}>
                   <SidebarMenuButton isActive={store.selected === assistant.id} onClick={() => open(assistant.id)} className="h-13 gap-3 rounded-xl px-2">
-                    <Face id={assistant.id} state={store.online ? 'idle' : 'sleeping'} className="size-9" />
+                    <Face assistant={assistant} state={store.online ? 'idle' : 'sleeping'} className="size-9" />
                     <span className="min-w-0 flex-1 leading-5">
                       <span className="block font-medium">{assistant.name}</span>
                       <span className={cn('fade-end block text-[13px] leading-4.5 font-normal text-muted-foreground', store.online && chat.question && 'assistant-ink')} style={{ '--assistant': assistant.color } as React.CSSProperties}>{status}</span>

@@ -98,7 +98,7 @@ export function App() {
                     )}
                     {chat && assistant && (
                       <button onClick={togglePanel} aria-label={`About ${assistant.name}`} className={cn('group absolute top-3 left-1/2 flex -translate-x-1/2 flex-col items-center outline-none', panel && 'lg:hidden')}>
-                        {!chat.question && <Face live id={assistant.id} state={!store.online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face -mb-1.5 size-14" />}
+                        {!chat.question && <Face live assistant={assistant} state={!store.online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face -mb-1.5 size-14" />}
                         <h1 className="raised relative flex h-8 items-center gap-1 rounded-full border bg-card pr-2 pl-3 text-[15px] font-medium group-hover:bg-secondary group-focus-visible:ring-3 group-focus-visible:ring-ring/50">
                           {assistant.name}
                           <ChevronRightIcon className="size-3 text-muted-foreground" />

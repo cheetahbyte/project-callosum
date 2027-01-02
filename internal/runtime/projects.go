@@ -63,6 +63,7 @@ type AgentRunOptions struct {
 	Questions          bool
 	questionOrigin     string
 	continuationOwner  string
+	ScheduleTitle      func(func(context.Context))
 	Observe            func(Event)
 }
 
@@ -206,7 +207,7 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	}
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		req := Request{Prompt: assignmentPrompt(b, instruction, ""), Model: opt.Model, RequestID: requestID,
+		req := Request{Prompt: assignmentPrompt(b, instruction, ""), Model: opt.Model, RequestID: requestID, Retain: true, Background: opt.Machine == "", ScheduleTitle: opt.ScheduleTitle,
 			projectAssignmentWorkID: b.Work.ID, questionRoute: questionRoute{opt.Questions, opt.questionOrigin, b.Assistant.Name, b.Project.Name}}
 		if opt.codingConversation {
 			var guidance strings.Builder
@@ -251,7 +252,7 @@ func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conver
 			return history.AgentBrief{}, Request{}, err
 		}
 		b, err := s.BeginAgentTurn(ctx, workspace, projectID, assistantID, conversation, requestID)
-		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID,
+		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID, Retain: true, Background: true,
 			Conversation: b.Work.ConversationID, NextTurn: true, ExpectedRunID: opt.ExpectedRunID, projectTurnWorkID: b.Work.ID}
 		return b, req, err
 	})

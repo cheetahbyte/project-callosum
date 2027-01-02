@@ -4,6 +4,8 @@ Run `bun install --frozen-lockfile` and `bun run dev` in this directory.
 
 `bun run dev` shows a mock with sample data and simulated replies. It does not connect to a host, and a reload resets it. Open the MiniPC menu in the sidebar to preview the offline state.
 
+The Callosum favicon is blue on both dev servers and untinted in production. For an amber preview build, run `ENV_STYLES_ENV=preview bun run build`.
+
 ## Real conversations
 
 `bun run dev:live` shows the conversations of every project in your data directory. You can send messages, and they start real work. To use it, see [the web interface](../../docs/web-api.md). To work on it, run `go run ./cmd/callosum web` from the repository root and `bun run dev:live` here. Set `CALLOSUM_WEB_URL` if the server uses another address.
