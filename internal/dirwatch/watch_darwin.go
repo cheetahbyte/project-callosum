@@ -4,28 +4,39 @@ package dirwatch
 
 import (
 	"context"
+	"os"
 	"syscall"
 )
 
 func Watch(ctx context.Context, paths ...string) (<-chan struct{}, bool) {
-	kq, fds, ok := openKqueue(paths)
+	stopped, stop, err := os.Pipe()
+	if err != nil {
+		return nil, false
+	}
+	stopFD := int(stopped.Fd())
+	kq, fds, ok := openKqueue(paths, stopFD)
 	if !ok {
+		_ = stopped.Close()
+		_ = stop.Close()
 		return nil, false
 	}
 	notify := make(chan struct{}, 1)
-	done := make(chan struct{})
+	release := context.AfterFunc(ctx, func() { _ = stop.Close() })
 	go func() {
-		select {
-		case <-ctx.Done():
-			_ = syscall.Close(kq)
-		case <-done:
-		}
+		defer close(notify)
+		defer func() {
+			if release() {
+				_ = stop.Close()
+			}
+			_ = stopped.Close()
+			closeAll(kq, fds)
+		}()
+		runKqueueLoop(kq, stopFD, notify)
 	}()
-	go runKqueueLoop(kq, fds, notify, done)
 	return notify, true
 }
 
-func openKqueue(paths []string) (int, []int, bool) {
+func openKqueue(paths []string, stopFD int) (int, []int, bool) {
 	if len(paths) == 0 {
 		return -1, nil, false
 	}
@@ -38,6 +49,11 @@ func openKqueue(paths []string) (int, []int, bool) {
 		_ = syscall.Close(kq)
 		return -1, nil, false
 	}
+	changes = append(changes, syscall.Kevent_t{
+		Ident:  uint64(stopFD), //nolint:gosec // G115: file descriptors are non-negative.
+		Filter: syscall.EVFILT_READ,
+		Flags:  syscall.EV_ADD,
+	})
 	if _, err := syscall.Kevent(kq, changes, nil, nil); err != nil {
 		closeAll(kq, fds)
 		return -1, nil, false
@@ -52,7 +68,7 @@ func openVnodes(paths []string) ([]int, []syscall.Kevent_t) {
 		if p == "" {
 			continue
 		}
-		fd, err := syscall.Open(p, syscall.O_RDONLY|syscall.O_EVTONLY, 0)
+		fd, err := syscall.Open(p, syscall.O_RDONLY|syscall.O_EVTONLY|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			continue
 		}
@@ -74,10 +90,7 @@ func closeAll(kq int, fds []int) {
 	}
 }
 
-func runKqueueLoop(kq int, fds []int, notify chan<- struct{}, done chan<- struct{}) {
-	defer close(done)
-	defer close(notify)
-	defer closeAll(kq, fds)
+func runKqueueLoop(kq, stopFD int, notify chan<- struct{}) {
 	events := make([]syscall.Kevent_t, 8)
 	for {
 		n, err := syscall.Kevent(kq, nil, events, nil)
@@ -86,6 +99,11 @@ func runKqueueLoop(kq int, fds []int, notify chan<- struct{}, done chan<- struct
 		}
 		if err != nil {
 			return
+		}
+		for _, event := range events[:n] {
+			if event.Filter == syscall.EVFILT_READ && event.Ident == uint64(stopFD) { //nolint:gosec // G115: file descriptors are non-negative.
+				return
+			}
 		}
 		if n > 0 {
 			select {
