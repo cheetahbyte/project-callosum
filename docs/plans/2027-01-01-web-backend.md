@@ -33,7 +33,7 @@ One `callosum web` serves one OS user and data directory. Projects are groups an
 - **Routing stays in Go.** The browser sends conversation, run and project IDs, never a path or socket. The checkout comes from the saved conversation. A worktree's work usually belongs to the host of the checkout that created it.
 - **The interface starts on demand.** `callosum web open` starts it in the background and opens it.
 - **Checkout hosts start on demand**, when something is sent. Reading and following never start one. Reuse the existing launch path in `client/launch.go`.
-- **Projects appear by themselves** once they are registered or have a conversation. If the checkout is missing, its conversations stay readable and sending is disabled.
+- **Projects appear by themselves** once they are registered or have a conversation. If the checkout is missing, its conversations stay readable and sending is refused.
 - **Work in a standalone CLI process** has no host to follow. Show its last saved state and say that it runs elsewhere.
 
 A single host for all projects would remove the routing, but changes workspace binding, sockets and restarts. It is not needed for this.
@@ -83,7 +83,7 @@ Diffs and commands matter most to the design. They need a deliberate backend cha
 
 Start the checkout's host if none is running, then send. A failed start sends nothing and says so.
 
-Send, steer, stop and answer questions, then assistants and the model picker. Each request has an ID, so a resend starts nothing twice. An unclear result is shown as unclear and is never retried automatically.
+Send, steer, stop, answer questions and start a chat in a listed project. Assistants, the model picker, queued messages and new worktrees come later. Each request has an ID, so a resend starts nothing twice. An unclear result is shown as unclear and is never retried automatically.
 
 ## Decisions
 

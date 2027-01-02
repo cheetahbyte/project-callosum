@@ -43,7 +43,7 @@ export type Assistant = {
   memory: string[]
 }
 
-export type Project = { id: string; name: string }
+export type Project = { id: string; name: string; detail?: string }
 
 export const assistants: Assistant[] = [
   {

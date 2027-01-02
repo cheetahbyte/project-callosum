@@ -141,10 +141,10 @@ export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
                         expanded={!!expanded[row.id]}
                         onExpand={open => setExpanded(all => ({ ...all, [row.id]: open }))}
                         onOpen={store.open}
-                        onResume={store.readOnly ? undefined : () => store.resume(chat.id)}
+                        onResume={store.sample ? () => store.resume(chat.id) : undefined}
                       />
                     )}
-                    {row.type === 'waiting' && <div className="mt-6 flex items-center gap-2.5 text-sm text-muted-foreground"><Spinner />Working</div>}
+                    {row.type === 'waiting' && <div className="mt-6 flex items-center gap-2.5 text-sm text-muted-foreground"><Spinner />{store.stopping ? 'Stopping' : 'Working'}</div>}
                   </div>
                 )
               })}
@@ -169,10 +169,9 @@ export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
             <Button variant="ghost" size="icon-sm" aria-label={`Remove “${text}”`} onClick={() => store.unqueue(chat.id, index)}><XIcon /></Button>
           </div>
         ))}
-        {store.readOnly ? (
-          store.online && <p className="relative text-center text-sm text-muted-foreground">You can only read chats here for now</p>
-        ) : chat.question && chat.assistantId ? (
-          <QuestionCard question={chat.question} assistantId={chat.assistantId} disabled={!store.online} onAnswer={text => store.answer(chat.id, text)} />
+        {store.notice && <p role="alert" className="relative px-4 pb-3 text-sm text-destructive">{store.notice}</p>}
+        {chat.question ? (
+          <QuestionCard question={chat.question} assistantId={chat.assistantId} disabled={!store.online || store.busy} onAnswer={text => store.answer(chat.id, text)} />
         ) : (
           <Composer
             value={store.drafts[chat.id] ?? ''}
@@ -184,9 +183,11 @@ export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
             onStop={() => store.stop(chat.id)}
             running={chat.status === 'running'}
             disabled={!store.online}
+            busy={store.busy}
+            queues={store.sample}
             accent={store.assistants.find(item => item.id === chat.assistantId)?.color}
             choice={store.choices[chat.id] ?? {}}
-            onChoose={choice => store.choose(chat.id, choice)}
+            onChoose={store.sample ? choice => store.choose(chat.id, choice) : undefined}
             placeholder={chat.status === 'running' ? 'Add to this run' : chat.kind === 'assistant' ? `Message ${chat.title}` : 'Ask for a change'}
           />
         )}

@@ -69,8 +69,8 @@ export function App() {
                   </button>
                 )}
               </header>
-              {store.readOnly && (!chat || store.empty)
-                ? <Empty text={store.empty ?? store.problem ?? (store.online ? 'loading' : `${store.host} isn't responding`)} />
+              {store.empty
+                ? <Empty text={store.empty} />
                 : chat
                 ? <Conversation key={chat.id} chat={chat} store={store} />
                 : <NewChat key={store.selected} projectId={store.selected.split('/')[1]} store={store} />}

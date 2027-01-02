@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelected } from '@/lib/selected'
 import type { Chat, ModelChoice } from '@/mock/data'
 import type { Store } from '@/store'
-import { getThread, getThreads, readRun, Refused, Unreadable, type Run } from './api'
-import { elsewhere, toBlocks, toProjects } from './convert'
+import { getQuestions, getThread, getThreads, post, readRun, Refused, started, unclear, Unreadable, type Post, type Run } from './api'
+import { elsewhere, toBlocks, toProjects, toQuestion } from './convert'
 
 const every = 4000
 const nothing = () => {}
-const drafts: Record<string, string> = {}
+const unconfirmed = "Callosum didn't confirm this. Check the chat first. Sending the same text again won't start it twice."
 const choices: Record<string, ModelChoice> = {}
 const retry = (count: number, error: Error) => count < 1 && !(error instanceof Refused || error instanceof Unreadable)
 
@@ -52,12 +52,47 @@ export function useLive(): Store {
   const client = useQueryClient()
   const [selected, open] = useSelected('')
   const list = useQuery({ queryKey: ['threads'], queryFn: ({ signal }) => getThreads(signal), refetchInterval: every, retry })
-  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => getThread(selected, signal), refetchInterval: every, enabled: !!selected, retry })
+  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => getThread(selected, signal), refetchInterval: every, enabled: !!selected && selected !== 'new' && !selected.startsWith('new/'), retry })
+  const asked = useQuery({ queryKey: ['questions'], queryFn: ({ signal }) => getQuestions(signal), refetchInterval: every, retry })
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [notice, setNotice] = useState<{ key: string; text: string }>()
+  const [busy, setBusy] = useState<string>()
+  const [accepted, setAccepted] = useState<string>()
+  const [stopped, setStopped] = useState<string>()
+  const sending = useRef(false)
+  const doubtful = useRef<Post & { key: string; text: string }>(undefined)
+  const current = useRef(selected)
+  current.current = selected
   const last = thread.data?.turns.at(-1)
   const refresh = useMemo(() => () => void client.invalidateQueries(), [client])
   const followed = useRun(last?.outcome === 'unfinished' ? last.run_id : undefined, refresh)
   const run = followed?.run
   const threads = list.data?.threads
+
+  const question = asked.data?.questions.find(item => item.conversation_id === selected || item.coding_conversation_id === selected)
+
+  const act = useCallback(async (key: string, text: string, path: string, body: object, done?: (reply: unknown) => Promise<unknown>) => {
+    if (sending.current) return
+    sending.current = true
+    setBusy(key)
+    setNotice(undefined)
+    const again = doubtful.current
+    const attempt = text && again?.key === key && again.text === text ? again : { key, text, path, body }
+    try {
+      const reply = await post(attempt)
+      doubtful.current = undefined
+      await done?.(reply)
+      await client.invalidateQueries()
+      if (text) setDrafts(all => ({ ...all, [key]: '' }))
+    } catch (error) {
+      doubtful.current = text && unclear(error) ? attempt : undefined
+      setNotice({ key, text: !unclear(error) && error instanceof Error ? error.message : text ? unconfirmed : "Callosum didn't confirm this. Check the chat before trying again." })
+      void client.invalidateQueries()
+    } finally {
+      sending.current = false
+      setBusy(undefined)
+    }
+  }, [client])
 
   const projects = useMemo(() => toProjects(threads ?? []), [threads])
   const away = followed?.away && last?.outcome === 'unfinished' ? last.run_id : undefined
@@ -74,19 +109,27 @@ export function useLive(): Store {
       blocks: [],
     }))
     if (!thread.data) return all
-    const running = last?.outcome === 'unfinished' && !run?.outcome && (!!run || all.some(chat => chat.id === selected && chat.status === 'running'))
+    const running = last?.outcome === 'unfinished' && !run?.outcome && (!!run || accepted === last.run_id || all.some(chat => chat.id === selected && chat.status === 'running'))
     const open = {
       status: running ? 'running' : last?.outcome === 'failed' ? 'failed' : 'idle',
-      working: running && run?.state !== 'streaming',
+      working: running && !question && run?.state !== 'streaming',
+      question: running && question ? toQuestion(question) : undefined,
       blocks,
     } as const
     if (all.some(chat => chat.id === selected)) return all.map(chat => (chat.id === selected ? { ...chat, ...open } : chat))
     const title = thread.data.turns[0]?.prompt.split('\n')[0]?.slice(0, 80) || 'Chat'
     return [...all, { id: selected, title, kind: 'coding', queue: [], ...open } satisfies Chat]
-  }, [threads, thread.data, blocks, last?.outcome, run, selected])
+  }, [threads, thread.data, blocks, last, run, selected, accepted, question])
 
   const missing = thread.error instanceof Refused && thread.error.code !== 'unavailable'
   const error = list.error ?? (missing ? null : thread.error)
+
+  const fresh = !selected || selected === 'new' || selected.startsWith('new/')
+  const problem = error instanceof Unreadable ? "This page can't read Callosum's answer. They may be different versions." : undefined
+  const loaded = fresh ? threads : thread.data
+  const chat = chats.find(item => item.id === selected)
+  const stopping = chat?.status === 'running' && stopped === last?.run_id
+  const key = fresh ? 'new' : selected
 
   return {
     chats,
@@ -94,24 +137,46 @@ export function useLive(): Store {
     assistants: [],
     selected,
     host: 'Callosum',
-    readOnly: true,
+    sample: false,
+    stopping,
+    busy: busy === key || stopping,
+    notice: notice?.key === key ? notice.text : undefined,
     online: !error,
-    problem: error instanceof Unreadable ? "This page can't read Callosum's answer. They may be different versions." : undefined,
-    empty: !selected ? 'Choose a chat to read it' : missing ? "This chat isn't on this host" : thread.data || error ? undefined : 'loading',
+    problem,
+    empty: missing && !fresh ? "This chat isn't on this host" : loaded ? undefined : error ? problem ?? "Callosum isn't responding" : 'loading',
     drafts,
     choices,
     open,
     toggleHost: refresh,
+    send: (id, text) => {
+      if (!last) return
+      const request_id = crypto.randomUUID()
+      if (chat?.status === 'running') void act(id, text, `/runs/${last.run_id}/steer`, { request_id, message: text })
+      else void act(id, text, '/continue', { request_id, conversation_id: id, expected_run_id: last.run_id, prompt: text }, async reply => setAccepted(started(reply).run_id))
+    },
+    stop: id => {
+      if (last) void act(id, '', `/runs/${last.run_id}/cancel`, {}, async () => setStopped(last.run_id))
+    },
+    answer: (id, text) => {
+      if (!question) return
+      const option = question.options.find(item => item.label === text)
+      void act(id, '', `/questions/${question.id}/answer`, option ? { option_id: option.id } : { custom: text })
+    },
+    create: (text, projectId) => {
+      if (!projectId) return
+      void act('new', text, '/start', { request_id: crypto.randomUUID(), project_id: projectId, prompt: text }, async reply => {
+        const run = started(reply)
+        setAccepted(run.run_id)
+        await client.prefetchQuery({ queryKey: ['thread', run.conversation_id], queryFn: ({ signal }) => getThread(run.conversation_id, signal) })
+        if (current.current === selected) open(run.conversation_id)
+      })
+    },
+    setDraft: (id, text) => setDrafts(all => ({ ...all, [id]: text })),
     choose: nothing,
-    send: nothing,
-    stop: nothing,
     resume: nothing,
-    answer: nothing,
     loadOlder: nothing,
-    create: nothing,
     unqueue: nothing,
     addProject: nothing,
     removeProject: nothing,
-    setDraft: nothing,
   }
 }

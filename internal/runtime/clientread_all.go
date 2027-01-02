@@ -27,6 +27,8 @@ type ProjectThreadItem struct {
 	ThreadItem
 	Project   string `json:"project"`
 	ProjectID string `json:"project_id,omitempty"`
+
+	ProjectPath string `json:"project_path,omitempty"`
 }
 
 func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, error) {
@@ -74,12 +76,12 @@ func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, 
 	labels := projectLabels(ctx, store, view.Threads)
 	for i := range view.Threads {
 		label := labels[view.Threads[i].Workspace]
-		view.Threads[i].Project, view.Threads[i].ProjectID = label.name, label.id
+		view.Threads[i].Project, view.Threads[i].ProjectID, view.Threads[i].ProjectPath = label.name, label.id, label.root
 	}
 	return view, ctx.Err()
 }
 
-type projectLabel struct{ id, name string }
+type projectLabel struct{ id, name, root string }
 
 func projectLabels(ctx context.Context, store *history.Store, threads []ProjectThreadItem) map[string]projectLabel {
 	const maxProbes = 8
@@ -107,20 +109,25 @@ func projectLabels(ctx context.Context, store *history.Store, threads []ProjectT
 }
 
 func labelProject(ctx context.Context, store *history.Store, dir string) projectLabel {
-	if p, err := store.WorkspaceProject(ctx, dir); err == nil {
-		return projectLabel{id: p.ID, name: p.Name}
+	managed := filepath.Base(filepath.Dir(dir)) == workspacesDir
+	p, err := store.WorkspaceProject(ctx, dir)
+	if err == nil && !managed {
+		return projectLabel{id: p.ID, name: p.Name, root: dir}
 	}
 	root := dir
-	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+	if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
 		root = workspace.ProjectRoot(ctx, dir)
-	} else if filepath.Base(filepath.Dir(dir)) == workspacesDir {
-		return projectLabel{}
-	}
-	if p, err := store.WorkspaceProject(ctx, root); err == nil {
+	} else if managed {
 		return projectLabel{id: p.ID, name: p.Name}
 	}
+	if err != nil {
+		p, err = store.WorkspaceProject(ctx, root)
+	}
+	if err == nil {
+		return projectLabel{id: p.ID, name: p.Name, root: root}
+	}
 	sum := sha256.Sum256([]byte(root))
-	return projectLabel{id: "dir-" + hex.EncodeToString(sum[:8]), name: filepath.Base(root)}
+	return projectLabel{id: "dir-" + hex.EncodeToString(sum[:8]), name: filepath.Base(root), root: root}
 }
 
 func (rt *Runtime) ReadAnyConversation(ctx context.Context, id string) (ConversationView, error) {

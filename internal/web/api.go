@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -17,6 +15,8 @@ import (
 const (
 	conversationPath = "/api/conversations/"
 	threadPath       = "/api/threads/"
+	readLimit        = 5 * time.Second
+	sendLimit        = 55 * time.Second
 )
 
 func (a adapter) api(w http.ResponseWriter, r *http.Request) {
@@ -24,7 +24,11 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 		a.events(w, r, id)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	if r.Method == http.MethodPost {
+		a.send(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readLimit)
 	defer cancel()
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, conversationPath):
@@ -50,8 +54,13 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, view)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, threadPath):
 		a.thread(ctx, w, strings.TrimPrefix(r.URL.Path, threadPath))
-	case r.Method == http.MethodPost && r.URL.Path == "/api/continue":
-		a.continueConversation(ctx, w, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/questions":
+		view, err := a.source.Questions(ctx)
+		if err != nil {
+			upstreamError(w, err, false)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
 	default:
 		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 	}
@@ -75,42 +84,6 @@ func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ConversationID string `json:"conversation_id"`
-		ExpectedRunID  string `json:"expected_run_id"`
-		Prompt         string `json:"prompt"`
-		RequestID      string `json:"request_id"`
-	}
-	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != wire.ContentJSON {
-		problem(w, http.StatusUnsupportedMediaType, wire.CodeInvalidRequest, "Send a JSON request.")
-		return
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Invalid continuation request.")
-		return
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) || !fullID(body.ConversationID) || !fullID(body.ExpectedRunID) ||
-		strings.TrimSpace(body.Prompt) == "" || !validRequestID(body.RequestID) {
-		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "A continuation needs a conversation ID, revision, request ID and message.")
-		return
-	}
-	resp, err := a.source.Start(ctx, wire.StartRequest{
-		ConversationID: body.ConversationID, ExpectedRunID: body.ExpectedRunID, Prompt: body.Prompt, RequestID: body.RequestID,
-	})
-	if err != nil {
-		upstreamError(w, err, true)
-		return
-	}
-	status := http.StatusCreated
-	if resp.Duplicate {
-		status = http.StatusOK
-	}
-	writeJSON(w, status, resp)
-}
-
 func fullID(id string) bool { return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == "" }
 
 func validRequestID(id string) bool {
@@ -127,16 +100,30 @@ func validRequestID(id string) bool {
 
 func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 	switch {
+	case errors.Is(err, errCheckoutMissing):
+		problem(w, http.StatusConflict, "checkout_missing", "The project's folder no longer exists. Nothing was sent.")
+	case errors.Is(err, errHostNotStarted):
+		problem(w, http.StatusServiceUnavailable, "host_not_started", "Nothing was sent: "+err.Error())
+	case client.IsCode(err, wire.CodeNotSteerable):
+		problem(w, http.StatusConflict, wire.CodeNotSteerable, "The reply already finished. Nothing was sent.")
+	case client.IsCode(err, wire.CodeNotResponsible):
+		problem(w, http.StatusConflict, wire.CodeNotResponsible, "An assistant is responsible for this conversation. Nothing was sent.")
+	case client.IsCode(err, wire.CodeQuestionUnavailable):
+		problem(w, http.StatusConflict, wire.CodeQuestionUnavailable, "This question is no longer waiting for an answer.")
+	case client.IsCode(err, wire.CodeInvalidConfiguration):
+		problem(w, http.StatusBadRequest, wire.CodeInvalidConfiguration, "Nothing was sent: "+hostMessage(err))
 	case client.IsCode(err, wire.CodeStaleRevision):
 		problem(w, http.StatusConflict, wire.CodeStaleRevision, "The conversation advanced. Review its latest run before continuing.")
 	case client.IsCode(err, wire.CodeConversationBusy), client.IsCode(err, wire.CodeBusy):
-		problem(w, http.StatusConflict, wire.CodeConversationBusy, "Work is still active. Nothing was started.")
+		problem(w, http.StatusConflict, wire.CodeConversationBusy, "Nothing was sent: "+hostMessage(err))
 	case client.IsCode(err, wire.CodeRequestConflict):
 		problem(w, http.StatusConflict, wire.CodeRequestConflict, "That request ID was already used. Nothing was started.")
 	case client.IsCode(err, wire.CodeUnknownConversation), client.IsCode(err, wire.CodeUnknownRun):
 		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation.")
 	case client.IsCode(err, wire.CodeNotOwner):
-		problem(w, http.StatusConflict, wire.CodeNotOwner, "Another process is running this work. It cannot be followed here.")
+		problem(w, http.StatusConflict, wire.CodeNotOwner, "Another process is running this work. It cannot be followed or changed here.")
+	case dispatch && client.IsCode(err, wire.CodeInvalidRequest):
+		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Nothing was sent: "+hostMessage(err))
 	case client.IsCode(err, wire.CodeInvalidRequest):
 		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "The host refused the request. Nothing was started.")
 	case client.IsCode(err, wire.CodeShuttingDown), errors.Is(err, client.ErrUnavailable):
@@ -146,6 +133,14 @@ func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 	default:
 		problem(w, http.StatusBadGateway, "observation_failed", "Could not read the conversation. Reopen it to try again.")
 	}
+}
+
+func hostMessage(err error) string {
+	if refusal, ok := errors.AsType[*client.Error](err); ok {
+		message, _, _ := strings.Cut(refusal.Message, "; nothing was ")
+		return message
+	}
+	return err.Error()
 }
 
 func problem(w http.ResponseWriter, status int, code wire.ErrorCode, message string) {

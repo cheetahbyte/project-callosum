@@ -7,6 +7,7 @@ export const Threads = type({
     title: 'string',
     project: 'string',
     'project_id?': 'string',
+    'project_path?': 'string',
     workspace: 'string',
     state: 'string',
     'progress?': { 'tool?': 'string' },
@@ -38,6 +39,21 @@ export const Frame = type({
   'event?': { kind: 'string', 'state?': 'string', 'text?': 'string', 'result?': { outcome: 'string' } },
 })
 
+export const Questions = type({
+  version: '1',
+  questions: type({
+    id: 'string',
+    conversation_id: 'string',
+    'coding_conversation_id?': 'string',
+    question: 'string',
+    options: type({ id: 'string', label: 'string', 'preview?': 'string' }).array(),
+    'recommended?': 'string',
+    'reason?': 'string',
+  }).array(),
+})
+
+const Started = type({ run: { run_id: 'string', conversation_id: 'string' } })
+
 const Problem = type({ error: { code: 'string', message: 'string' } })
 
 export type Turn = typeof Thread.infer.turns[number]
@@ -50,13 +66,15 @@ export class Refused extends Error {
 
 export class Unreadable extends Error {}
 
-async function get(path: string, signal?: AbortSignal) {
-  const response = await fetch(`/api${path}`, { signal })
+async function call(path: string, init: RequestInit) {
+  const response = await fetch(`/api${path}`, init)
   if (response.ok) return response
   const problem = Problem(await response.json().catch(() => null))
   if (problem instanceof type.errors) throw new Error(`The server answered with ${response.status}.`)
   throw new Refused(problem.error.code, problem.error.message)
 }
+
+const get = (path: string, signal?: AbortSignal) => call(path, { signal })
 
 function read<T>(value: T | type.errors): T {
   if (value instanceof type.errors) throw new Unreadable(value.summary)
@@ -66,6 +84,17 @@ function read<T>(value: T | type.errors): T {
 export const getThreads = async (signal?: AbortSignal) => read(Threads(await (await get('/threads', signal)).json()))
 
 export const getThread = async (id: string, signal?: AbortSignal) => read(Thread(await (await get(`/threads/${encodeURIComponent(id)}`, signal)).json()))
+
+export const getQuestions = async (signal?: AbortSignal) => read(Questions(await (await get('/questions', signal)).json()))
+
+export type Post = { path: string; body: object }
+
+export const post = async ({ path, body }: Post): Promise<unknown> =>
+  (await call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
+
+export const started = (reply: unknown) => read(Started(reply)).run
+
+export const unclear = (error: unknown) => !(error instanceof Refused) || error.code === 'uncertain'
 
 export type Run = { state?: string; text: string; outcome?: string }
 
