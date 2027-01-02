@@ -538,15 +538,18 @@ func TestWorkspacesRacingForOneRevisionKeepOneEdit(t *testing.T) {
 	write(t, filepath.Join(dir, "f.txt"), "x")
 	var wg sync.WaitGroup
 	var won atomic.Int32
+	start := make(chan struct{})
 	for i := range 16 {
 		ws := openW(t, dir)
 		args := fmt.Sprintf(`{"path":"f.txt","content":"writer %d","revision":%q}`, i, revision(t, ws, "f.txt"))
 		wg.Go(func() {
+			<-start
 			if _, err := ws.Call(t.Context(), "write", json.RawMessage(args)); err == nil {
 				won.Add(1)
 			}
 		})
 	}
+	close(start)
 	wg.Wait()
 	if won.Load() != 1 {
 		t.Fatalf("%d edits of one revision succeeded", won.Load())

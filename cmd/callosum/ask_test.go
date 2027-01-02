@@ -349,10 +349,6 @@ func TestSideQuestionCancellation(t *testing.T) {
 	}
 }
 
-// TestAgentRunsShareADirectory: while an agent run works in a
-// directory, a new prompt, an ephemeral prompt, a continuation of another
-// conversation and a handoff there are refused before anything is sent or
-// recorded, while ask still works; once the run ends a prompt works again.
 func TestAgentRunsShareADirectory(t *testing.T) {
 	dir, _ := workspace(t)
 	home := shortHome(t)

@@ -44,11 +44,6 @@ type limits struct {
 	entries int
 }
 
-// Receiver accepts transfers into one directory. It is safe for concurrent
-// use. A destination appears in one step, complete and verified, and never
-// replaces anything. Publishing takes the exclusive localtools slot of the
-// directory and fails with localtools.ErrBusy if another writer holds it, so
-// callers must not hold the slot themselves.
 type Receiver struct {
 	path   string
 	root   *os.Root

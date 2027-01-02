@@ -48,12 +48,8 @@
 // actionable messages that contain neither host paths nor tool arguments, so
 // they are safe to return to the model and to log.
 //
-// A writable Workspace holds a shared flock on the root directory until
-// Close. Any number of them coexist, in any process. OpenExclusive needs the
-// directory to itself; while it is held, other opens fail with ErrBusy.
-// Mutations within a Workspace are serialized, and file edits within a process.
 // Close waits for a running mutation or command before releasing the slot.
-// Other processes (editors, git, shells) are not locked out: a revision
+// External writers (editors, git, shells) are not locked out: a revision
 // check just before publishing narrows, but cannot close, the window in which
 // their concurrent change is overwritten. Writes are only supported on Linux
 // and macOS. Nothing outside explicit mutations is persisted.
@@ -152,10 +148,6 @@ func openWriter(path string, exclusive bool) (*Workspace, error) {
 // The OS still decides whether any given edit can write to its target.
 func SupportsEdit() bool { return writerSupported }
 
-// OpenEditable opens a pinned root for read and revision-checked edit. It
-// takes the same writer slot as OpenWritable, but only for the duration of
-// each edit, so serving reads does not block OpenExclusive. It never offers
-// file creation or shell.
 func OpenEditable(path string) (*Workspace, error) {
 	if !SupportsEdit() {
 		return nil, errors.New("workspace writes are not supported on this platform")
