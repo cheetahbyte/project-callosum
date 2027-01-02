@@ -74,6 +74,7 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
       return (
         <Collapsible className={gap} open={expanded} onOpenChange={onExpand}>
           <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground">
+            {block.busy && <Spinner />}
             {block.label}
             <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
           </CollapsibleTrigger>

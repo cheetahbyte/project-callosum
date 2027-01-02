@@ -53,13 +53,16 @@ export function Conversation({
   const waiting = store.online && chat.status === 'running' && (chat.working ?? (!(last?.type === 'command' && last.status === 'running') && !(last?.type === 'text' && last.streaming && last.text)))
   const older = !!chat.older?.length
 
+  const work = waiting && chat.blocks.find(block => block.type === 'work' && block.current)
   const rows: Row[] = []
   if (starter && !older) rows.push({ id: 'starter', type: 'starter' })
   chat.blocks.forEach((block, index) => {
-    if (block.type === 'text' && !block.text) return
+    if (block === work || (block.type === 'text' && !block.text)) return
     rows.push({ id: block.id, type: 'block', block, previous: chat.blocks[index - 1] ?? chat.older?.at(-1) })
   })
-  if (waiting) rows.push({ id: 'waiting', type: 'waiting' })
+  if (work && work.type === 'work') {
+    rows.push({ id: work.id, type: 'block', block: { ...work, busy: true, label: store.stopping ? 'Stopping' : 'Working' } })
+  } else if (waiting) rows.push({ id: 'waiting', type: 'waiting' })
 
   const virtualizer = useVirtualizer({
     count: rows.length,
