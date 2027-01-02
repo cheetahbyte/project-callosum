@@ -242,11 +242,13 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 		return nil, fsError("cannot open the history database", err)
 	}
 	path := filepath.Join(root.Name(), dbName)
-	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=secure_delete(1)&_txlock=immediate"}
+	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=secure_delete(1)&_pragma=cache_size(-512)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, storageError("open", err)
 	}
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxIdleTime(30 * time.Second)
 	if err := migrate(ctx, db, migs); err != nil {
 		_ = db.Close()
 		return nil, err

@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/dirwatch"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
@@ -151,6 +153,9 @@ func (rt *Runtime) queueCall(ctx context.Context, call func(*history.Store, stri
 	}
 	defer func() { _ = store.Close() }()
 	m, err := call(store, workspace)
+	if err == nil {
+		rt.wakeQueue()
+	}
 	if m.ID == "" {
 		return QueuedMessage{}, err
 	}
@@ -251,24 +256,68 @@ type queueDispatcher struct {
 }
 
 func (d *queueDispatcher) watch(ctx context.Context) error {
-	store, workspace, err := d.rt.openHistory(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = store.Close() }()
 	for ctx.Err() == nil {
-		if err = d.pass(ctx, store, workspace); err != nil {
+		active, err := d.runPass(ctx)
+		if err != nil {
 			return err
 		}
-		sleepCheckIn(ctx, queuePoll)
+		if active {
+			sleepCheckIn(ctx, queuePoll)
+			continue
+		}
+		if !d.waitIdle(ctx) {
+			return ctx.Err()
+		}
 	}
 	return ctx.Err()
 }
 
-func (d *queueDispatcher) pass(ctx context.Context, store *history.Store, workspace string) error {
+func (d *queueDispatcher) runPass(ctx context.Context) (bool, error) {
+	store, workspace, err := d.rt.openHistory(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = store.Close() }()
+	return d.pass(ctx, store, workspace)
+}
+
+func (d *queueDispatcher) waitIdle(ctx context.Context) bool {
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var dirChanges <-chan struct{}
+	var ok bool
+	if dir := d.rt.opt.DataDir; dir != "" {
+		dirChanges, ok = dirwatch.Watch(
+			watchCtx,
+			dir,
+			filepath.Join(dir, "history.db"),
+			filepath.Join(dir, "history.db-wal"),
+		)
+	}
+	if !ok {
+		sleepCheckIn(ctx, queuePoll)
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-d.rt.queueWake:
+		return true
+	case <-dirChanges:
+		return true
+	}
+}
+
+func (d *queueDispatcher) hasBusyOrRetry() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.busy) > 0 || len(d.retry) > 0
+}
+
+func (d *queueDispatcher) pass(ctx context.Context, store *history.Store, workspace string) (bool, error) {
 	waiting, err := store.WaitingConversations(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, c := range waiting {
 		if ctx.Err() != nil || !d.due(c.ID) {
@@ -295,7 +344,7 @@ func (d *queueDispatcher) pass(ctx context.Context, store *history.Store, worksp
 			}
 		}
 	}
-	return nil
+	return len(waiting) > 0 || d.hasBusyOrRetry(), nil
 }
 
 func (d *queueDispatcher) due(conversation string) bool {

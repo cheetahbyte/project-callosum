@@ -75,13 +75,29 @@ type Seams struct {
 }
 
 type Runtime struct {
-	opt     Options
-	running *sync.Map
-	jobs    *atomic.Pointer[jobs.Manager]
+	opt       Options
+	running   *sync.Map
+	jobs      *atomic.Pointer[jobs.Manager]
+	queueWake chan struct{}
 }
 
 func New(o Options) *Runtime {
-	return &Runtime{opt: o, running: &sync.Map{}, jobs: &atomic.Pointer[jobs.Manager]{}}
+	return &Runtime{
+		opt:       o,
+		running:   &sync.Map{},
+		jobs:      &atomic.Pointer[jobs.Manager]{},
+		queueWake: make(chan struct{}, 1),
+	}
+}
+
+func (rt *Runtime) wakeQueue() {
+	if rt.queueWake == nil {
+		return
+	}
+	select {
+	case rt.queueWake <- struct{}{}:
+	default:
+	}
 }
 
 func (rt *Runtime) WithControlSocket(path string) *Runtime {
