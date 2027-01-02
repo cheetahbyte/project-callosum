@@ -1,0 +1,103 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/homebrew/**
+      - scripts/build-release.sh
+      - scripts/render-formulae.sh
+      - version.go
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-latest
+            targets: darwin-arm64
+          - runner: ubuntu-latest
+            targets: linux-amd64 linux-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.ref_type == 'tag'
+        run: grep -qF "return \"${GITHUB_REF_NAME#v}\"" version.go
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - run: ./scripts/build-release.sh dist ${{ matrix.targets }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.runner }}
+          path: dist
+          if-no-files-found: error
+
+  brew:
+    needs: build
+    strategy:
+      matrix:
+        runner: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Install the packages with Homebrew
+        run: |
+          [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          version=$(sed -n 's/^func Version() string { return "\(.*\)" }$/\1/p' version.go)
+          brew tap-new --no-git cheetahbyte/callosum
+          ./scripts/render-formulae.sh "$version" dist "file://$PWD/dist" "$(brew --repository cheetahbyte/callosum)/Formula"
+          brew trust --formula cheetahbyte/callosum/callosum cheetahbyte/callosum/axon
+          brew style cheetahbyte/callosum
+          brew install cheetahbyte/callosum/axon
+          brew test cheetahbyte/callosum/callosum cheetahbyte/callosum/axon
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: brew
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release and propose the formulae
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Callosum $version" --generate-notes
+          mkdir formulae
+          ./scripts/render-formulae.sh "$version" dist "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" formulae
+          ./scripts/propose-formulae.sh "$version" formulae
