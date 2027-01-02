@@ -2,19 +2,18 @@ package web
 
 import (
 	"context"
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 )
 
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 type Server struct {
 	http   *http.Server
@@ -23,16 +22,26 @@ type Server struct {
 	err    error // published by closing done
 }
 
-func Listen(ctx context.Context, address, token string, source Source) (*Server, error) {
-	addr, err := netip.ParseAddrPort(address)
+type Info struct {
+	PID     int       `json:"pid"`
+	DataDir string    `json:"data_dir"`
+	Started time.Time `json:"started"`
+}
+
+type Options struct {
+	Address string
+	DataDir string
+	Page    string
+	Source  Source
+}
+
+func Listen(ctx context.Context, opts Options) (*Server, error) {
+	addr, err := netip.ParseAddrPort(opts.Address)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Addr().Zone() != "" {
 		return nil, errors.New("API address must be a literal loopback IP and port")
 	}
-	if _, decodeErr := hex.DecodeString(token); len(token) != 64 || decodeErr != nil {
-		return nil, errors.New("API token must encode 32 random bytes as hex")
-	}
-	if source == nil {
-		return nil, errors.New("API adapter requires a source of conversations")
+	if opts.Source == nil {
+		opts.Source = Local(opts.DataDir)
 	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr.String())
@@ -41,7 +50,13 @@ func Listen(ctx context.Context, address, token string, source Source) (*Server,
 	}
 	authority := ln.Addr().String()
 	origin := "http://" + authority
-	a := adapter{source: source, authority: authority, origin: origin, token: token}
+	a := adapter{
+		source: opts.Source, authority: authority, origin: origin,
+		info: Info{PID: os.Getpid(), DataDir: opts.DataDir, Started: time.Now()},
+	}
+	if opts.Page != "" {
+		a.page = http.FileServer(http.Dir(opts.Page))
+	}
 	s := &Server{origin: origin, done: make(chan struct{}), http: &http.Server{
 		Handler: a, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
@@ -65,8 +80,10 @@ func (s *Server) Close() error { return s.http.Close() }
 func (s *Server) Wait() error { <-s.done; return s.err }
 
 type adapter struct {
-	source                   Source
-	authority, origin, token string
+	source            Source
+	authority, origin string
+	info              Info
+	page              http.Handler
 }
 
 func (a adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,16 +101,14 @@ func (a adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		header := r.Header.Values("Authorization")
-		if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") ||
-			subtle.ConstantTimeCompare([]byte(header[0][len("Bearer "):]), []byte(a.token)) != 1 {
-			problem(w, http.StatusUnauthorized, "unauthenticated", "Supply the API token.")
-			return
-		}
 		a.api(w, r)
 		return
 	}
-	http.NotFound(w, r)
+	if a.page == nil || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.NotFound(w, r)
+		return
+	}
+	a.page.ServeHTTP(w, r)
 }
 
 func (a adapter) allowedOrigin(r *http.Request) bool {

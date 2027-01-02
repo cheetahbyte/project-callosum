@@ -53,7 +53,7 @@ func serveHost(t *testing.T, handler http.HandlerFunc) *web.Server {
 	go func() { _ = host.Serve(ln) }()
 	c := client.New(path)
 	t.Cleanup(c.CloseIdleConnections)
-	srv, err := web.Listen(t.Context(), "127.0.0.1:0", token, c)
+	srv, err := web.Listen(t.Context(), web.Options{Address: "127.0.0.1:0", Source: c})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,6 @@ func open(ctx context.Context, t *testing.T, srv *web.Server, path string) (int,
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +123,7 @@ func sampleFrames() []wire.Frame {
 func TestReadRoutesMatchTheSamples(t *testing.T) {
 	srv := serveHost(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" {
-			t.Error("adapter changed something or passed on the browser's token")
+			t.Error("adapter changed something or sent a credential")
 		}
 		switch r.URL.Path {
 		case "/v1/threads":

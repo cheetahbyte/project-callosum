@@ -48,7 +48,7 @@ func TestUncertainDispatchIsSentOnce(t *testing.T) {
 	go func() { _ = host.Serve(ln) }()
 	c := client.New(path)
 	defer c.CloseIdleConnections()
-	srv, err := web.Listen(t.Context(), "127.0.0.1:0", token, c)
+	srv, err := web.Listen(t.Context(), web.Options{Address: "127.0.0.1:0", Source: c})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,6 @@ func TestUncertainDispatchIsSentOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Origin", srv.URL())
-		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", media)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

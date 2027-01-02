@@ -39,6 +39,8 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/info":
+		writeJSON(w, http.StatusOK, a.info)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/threads":
 		view, err := a.source.ProjectThreads(ctx)
 		if err != nil {

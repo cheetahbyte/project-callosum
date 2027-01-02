@@ -31,7 +31,7 @@ One `callosum web` serves one OS user and data directory. Projects are groups an
 | Assistant chat | Its own area outside the projects |
 
 - **Routing stays in Go.** The browser sends conversation, run and project IDs, never a path or socket. The checkout comes from the saved conversation. A worktree's work usually belongs to the host of the checkout that created it.
-- **The interface runs as a background service.** `callosum web open` opens it with the current directory's project selected.
+- **The interface starts on demand.** `callosum web open` starts it in the background and opens it.
 - **Checkout hosts start on demand**, when something is sent. Reading and following never start one. Reuse the existing launch path in `client/launch.go`.
 - **Projects appear by themselves** once they are registered or have a conversation. If the checkout is missing, its conversations stay readable and sending is disabled.
 - **Work in a standalone CLI process** has no host to follow. Show its last saved state and say that it runs elsewhere.
@@ -69,15 +69,15 @@ Diffs and commands matter most to the design. They need a deliberate backend cha
 
 ### 3. Open it without the dev server
 
-- `callosum web` serves the built page from a directory given at start, so ordinary Go builds still need no JavaScript tools.
-- Replace the token in the page's requests with a sign-in that sets an `HttpOnly`, `SameSite=Strict` cookie. Keep the origin check.
-- Add the background service and `callosum web open`.
+- `callosum web` serves the built page from the data directory, so ordinary Go builds still need no JavaScript tools.
+- Remove the token. Agents run as the user and can read everything anyway, so a local secret protects nothing. Keep the host and origin checks.
+- `callosum web open` starts the server in the background when needed and opens the browser.
 - Widen the content security policy only as far as the avatars, code highlighting and diffs need. Test it in the built page.
 
 ### 4. Use it from MiniPC
 
 - Run `callosum web` next to the hosts. Keep it on loopback and publish it on the private network with `tailscale serve`. This needs an explicitly configured public origin.
-- Replace the shared token with one revocable credential per device. Removing a device closes its open streams and leaves accepted work running.
+- Add one revocable credential per device. Removing a device closes its open streams and leaves accepted work running.
 
 ### 5. Act
 
