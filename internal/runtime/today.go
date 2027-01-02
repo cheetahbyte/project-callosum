@@ -186,9 +186,9 @@ func (v *TodayView) nameProjects(ctx context.Context, store *history.Store, toda
 	for i := range v.Outcomes {
 		add(&v.Outcomes[i].TodayItem)
 	}
-	names := projectNames(ctx, store, threads)
+	labels := projectLabels(ctx, store, threads)
 	for _, item := range unnamed {
-		item.Project = names[item.Workspace]
+		item.Project = labels[item.Workspace].name
 	}
 }
 

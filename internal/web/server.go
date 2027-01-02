@@ -12,8 +12,6 @@ import (
 	"net/netip"
 	"strings"
 	"time"
-
-	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 )
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -25,7 +23,7 @@ type Server struct {
 	err    error // published by closing done
 }
 
-func Listen(ctx context.Context, address, token string, c *client.Client) (*Server, error) {
+func Listen(ctx context.Context, address, token string, source Source) (*Server, error) {
 	addr, err := netip.ParseAddrPort(address)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Addr().Zone() != "" {
 		return nil, errors.New("API address must be a literal loopback IP and port")
@@ -33,8 +31,8 @@ func Listen(ctx context.Context, address, token string, c *client.Client) (*Serv
 	if _, decodeErr := hex.DecodeString(token); len(token) != 64 || decodeErr != nil {
 		return nil, errors.New("API token must encode 32 random bytes as hex")
 	}
-	if c == nil {
-		return nil, errors.New("API adapter requires a hosted client")
+	if source == nil {
+		return nil, errors.New("API adapter requires a source of conversations")
 	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr.String())
@@ -43,7 +41,7 @@ func Listen(ctx context.Context, address, token string, c *client.Client) (*Serv
 	}
 	authority := ln.Addr().String()
 	origin := "http://" + authority
-	a := adapter{client: c, authority: authority, origin: origin, token: token}
+	a := adapter{source: source, authority: authority, origin: origin, token: token}
 	s := &Server{origin: origin, done: make(chan struct{}), http: &http.Server{
 		Handler: a, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
@@ -67,7 +65,7 @@ func (s *Server) Close() error { return s.http.Close() }
 func (s *Server) Wait() error { <-s.done; return s.err }
 
 type adapter struct {
-	client                   *client.Client
+	source                   Source
 	authority, origin, token string
 }
 

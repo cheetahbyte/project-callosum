@@ -1,19 +1,23 @@
 # Loopback JSON API
 
-Run `callosum host serve` in the checkout. Use its socket path to start the API adapter. Generate a separate token in a private directory.
+One adapter covers every project in the data directory (`CALLOSUM_HOME`, by default `~/.callosum`). Generate a separate token in a private directory.
 
 ```sh
 (umask 077; openssl rand -hex 32 > "$HOME/.callosum-web-token")
-go run ./cmd/callosum web --socket /absolute/path/to/host.sock \
+go run ./cmd/callosum web \
   --token-file "$HOME/.callosum-web-token"
 ```
 
-Use the printed origin with the API paths below. The root and static asset paths return 404. Keep the listener on loopback. Grant the token only to clients you trust with the host's OS access. Stopping the adapter leaves hosted work running. Restart with a fresh token to revoke access.
+Use the printed origin with the API paths below. The root and static asset paths return 404. Keep the listener on loopback. Grant the token only to clients you trust with the host's OS access. Restart with a fresh token to revoke access. Stopping the adapter leaves hosted work running.
+
+Listing and reading conversations needs no running host and starts none. To follow a live reply or continue a conversation, the adapter finds its host among those on their default sockets. A host started with its own `--socket` is not found. Work that no host can stream, such as a standalone command, is refused with `not_owner`. Continuing without a running host returns 503 and starts nothing.
+
+Each listed conversation has a `project_id`. Checkouts of one repository share it, and projects with the same name keep separate IDs. It is absent when the project is unknown.
 
 ## Cross-client integration seam
 
-Tests can call `web.Listen(ctx, "127.0.0.1:0", token, hostedClient)` from
-`internal/web`, use `Server.URL()` for the selected origin, and close with
+Tests can call `web.Listen(ctx, "127.0.0.1:0", token, source)` from
+`internal/web`, where `source` is `web.Local(dataDir)` or one hosted client. Use `Server.URL()` for the selected origin, and close with
 `Server.Close()` followed by `Server.Wait()` (or cancel `ctx`). Use a 64-digit
 hex token and send `Authorization: Bearer <token>` on every API request. For POST,
 also set `Origin` to `Server.URL()` and `Content-Type: application/json`.

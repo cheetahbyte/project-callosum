@@ -1,5 +1,7 @@
 import type { Block } from '@/mock/data'
-import type { Run, Turn } from './api'
+import type { Run, Threads as List, Turn } from './api'
+
+type Threads = typeof List.infer.threads
 
 const tools: Record<string, string> = {
   shell: 'Ran commands',
@@ -49,6 +51,19 @@ function ending(outcome: string, failure?: string): { type: 'stopped'; text: str
     case 'stopped': return { type: 'stopped', text: 'This run was stopped.' }
     case 'interrupted': return { type: 'stopped', text: 'This run was interrupted before it finished.' }
   }
+}
+
+export const elsewhere = (runId: string): Block => ({
+  id: `${runId}:elsewhere`,
+  type: 'notice',
+  label: 'Running in another process',
+  text: 'This reply cannot be followed live here. Saved progress still appears.',
+})
+
+export function toProjects(threads: Threads) {
+  const names = new Map<string, string>()
+  for (const { project, project_id: id } of threads) if (id && !names.has(id)) names.set(id, project)
+  return [...names].map(([id, name]) => ({ id, name }))
 }
 
 export function toBlocks(turns: Turn[], run?: Run): Block[] {

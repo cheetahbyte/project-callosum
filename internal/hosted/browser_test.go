@@ -74,7 +74,7 @@ type webClient struct {
 	token  string
 }
 
-func browser(t *testing.T, c *client.Client, token string) webClient {
+func browser(t *testing.T, c web.Source, token string) webClient {
 	t.Helper()
 	server, err := web.Listen(t.Context(), "127.0.0.1:0", token, c)
 	if err != nil {

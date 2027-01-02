@@ -33,7 +33,7 @@ func (a adapter) events(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	started := false
 	enc := json.NewEncoder(w)
-	err := a.client.Observe(r.Context(), id, client.Latest(), func(f wire.Frame) error {
+	err := a.source.Observe(r.Context(), id, client.Latest(), func(f wire.Frame) error {
 		if !started {
 			w.Header().Set("Content-Type", wire.ContentStream)
 			started = true

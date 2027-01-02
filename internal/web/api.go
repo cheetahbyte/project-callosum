@@ -33,14 +33,14 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Enter a full conversation ID.")
 			return
 		}
-		snap, err := a.client.Conversation(ctx, id)
+		snap, err := a.source.Conversation(ctx, id)
 		if err != nil {
 			upstreamError(w, err, false)
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/threads":
-		view, err := a.client.ProjectThreads(ctx)
+		view, err := a.source.ProjectThreads(ctx)
 		if err != nil {
 			upstreamError(w, err, false)
 			return
@@ -60,7 +60,7 @@ func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
 		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Enter a full conversation ID.")
 		return
 	}
-	view, err := a.client.Thread(ctx, id)
+	view, err := a.source.Thread(ctx, id)
 	if err != nil {
 		upstreamError(w, err, false)
 		return
@@ -95,7 +95,7 @@ func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter
 		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "A continuation needs a conversation ID, revision, request ID and message.")
 		return
 	}
-	resp, err := a.client.Start(ctx, wire.StartRequest{
+	resp, err := a.source.Start(ctx, wire.StartRequest{
 		ConversationID: body.ConversationID, ExpectedRunID: body.ExpectedRunID, Prompt: body.Prompt, RequestID: body.RequestID,
 	})
 	if err != nil {
@@ -132,7 +132,7 @@ func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 	case client.IsCode(err, wire.CodeRequestConflict):
 		problem(w, http.StatusConflict, wire.CodeRequestConflict, "That request ID was already used. Nothing was started.")
 	case client.IsCode(err, wire.CodeUnknownConversation), client.IsCode(err, wire.CodeUnknownRun):
-		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation in this hosted workspace.")
+		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation.")
 	case client.IsCode(err, wire.CodeNotOwner):
 		problem(w, http.StatusConflict, wire.CodeNotOwner, "Another process is running this work. It cannot be followed here.")
 	case client.IsCode(err, wire.CodeInvalidRequest):

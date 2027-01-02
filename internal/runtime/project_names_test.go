@@ -61,3 +61,48 @@ func TestRemovedCheckoutsKeepTheirProjectName(t *testing.T) {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}
 }
+
+func TestCheckoutsOfOneRepositoryShareAProject(t *testing.T) {
+	_, main, data := host(t, runtime.Seams{})
+	gateway := newCatalogGateway(t, func(int, wire.Request) string { return answer("Done") }, http.NotFound)
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, namesake := filepath.Join(parent, "linked"), filepath.Join(parent, filepath.Base(main))
+	fixtureGit(t, main, "init", "-q", "-b", "main")
+	fixtureGit(t, main, "commit", "-q", "--allow-empty", "-m", "first")
+	fixtureGit(t, main, "worktree", "add", "-q", "--detach", linked)
+	if err = os.Mkdir(namesake, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i, dir := range []string{main, linked, namesake} {
+		lifeComplete(t, reopen(data, dir), runtime.Request{Model: gateway.model(), Prompt: "Work here", RequestID: string(rune('a' + i))})
+	}
+	read := func() map[string]runtime.ProjectThreadItem {
+		t.Helper()
+		view, readErr := reopen(data, main).ReadProjectThreads(t.Context())
+		if readErr != nil || len(view.Threads) != 3 {
+			t.Fatalf("threads = %+v, %v", view.Threads, readErr)
+		}
+		got := map[string]runtime.ProjectThreadItem{}
+		for _, thread := range view.Threads {
+			got[thread.Workspace] = thread
+		}
+		return got
+	}
+	got := read()
+	if id := got[main].ProjectID; id == "" || got[linked].ProjectID != id || got[namesake].ProjectID == id || got[namesake].Project != got[main].Project {
+		t.Errorf("unregistered projects = %+v", got)
+	}
+	project, err := reopen(data, main).CreateProject(t.Context(), "registered")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = read()
+	for _, dir := range []string{main, linked} {
+		if got[dir].ProjectID != project.ID || got[dir].Project != "registered" {
+			t.Errorf("%s = %+v", dir, got[dir])
+		}
+	}
+}

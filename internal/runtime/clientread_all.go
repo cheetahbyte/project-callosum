@@ -3,6 +3,8 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -23,7 +25,8 @@ type ProjectThreadsView struct {
 
 type ProjectThreadItem struct {
 	ThreadItem
-	Project string `json:"project"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
 }
 
 func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, error) {
@@ -68,16 +71,19 @@ func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, 
 		return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.ID, b.ID))
 	})
 	view.Threads = view.Threads[:min(len(view.Threads), maxProjectThreads)]
-	names := projectNames(ctx, store, view.Threads)
+	labels := projectLabels(ctx, store, view.Threads)
 	for i := range view.Threads {
-		view.Threads[i].Project = names[view.Threads[i].Workspace]
+		label := labels[view.Threads[i].Workspace]
+		view.Threads[i].Project, view.Threads[i].ProjectID = label.name, label.id
 	}
 	return view, ctx.Err()
 }
 
-func projectNames(ctx context.Context, store *history.Store, threads []ProjectThreadItem) map[string]string {
+type projectLabel struct{ id, name string }
+
+func projectLabels(ctx context.Context, store *history.Store, threads []ProjectThreadItem) map[string]projectLabel {
 	const maxProbes = 8
-	names := map[string]string{}
+	labels := map[string]projectLabel{}
 	var mu sync.Mutex
 	var probes sync.WaitGroup
 	slots := make(chan struct{}, maxProbes)
@@ -90,27 +96,31 @@ func projectNames(ctx context.Context, store *history.Store, threads []ProjectTh
 		slots <- struct{}{}
 		probes.Go(func() {
 			defer func() { <-slots }()
-			name := projectName(ctx, store, t.Workspace)
+			label := labelProject(ctx, store, t.Workspace)
 			mu.Lock()
 			defer mu.Unlock()
-			names[t.Workspace] = name
+			labels[t.Workspace] = label
 		})
 	}
 	probes.Wait()
-	return names
+	return labels
 }
 
-func projectName(ctx context.Context, store *history.Store, dir string) string {
-	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return workspace.ProjectName(ctx, dir)
-	}
+func labelProject(ctx context.Context, store *history.Store, dir string) projectLabel {
 	if p, err := store.WorkspaceProject(ctx, dir); err == nil {
-		return p.Name
+		return projectLabel{id: p.ID, name: p.Name}
 	}
-	if filepath.Base(filepath.Dir(dir)) == workspacesDir {
-		return ""
+	root := dir
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		root = workspace.ProjectRoot(ctx, dir)
+	} else if filepath.Base(filepath.Dir(dir)) == workspacesDir {
+		return projectLabel{}
 	}
-	return filepath.Base(dir)
+	if p, err := store.WorkspaceProject(ctx, root); err == nil {
+		return projectLabel{id: p.ID, name: p.Name}
+	}
+	sum := sha256.Sum256([]byte(root))
+	return projectLabel{id: "dir-" + hex.EncodeToString(sum[:8]), name: filepath.Base(root)}
 }
 
 func (rt *Runtime) ReadAnyConversation(ctx context.Context, id string) (ConversationView, error) {

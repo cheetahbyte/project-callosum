@@ -4,7 +4,7 @@ import { useSelected } from '@/lib/selected'
 import type { Chat, ModelChoice } from '@/mock/data'
 import type { Store } from '@/store'
 import { getThread, getThreads, readRun, Refused, Unreadable, type Run } from './api'
-import { toBlocks } from './convert'
+import { elsewhere, toBlocks, toProjects } from './convert'
 
 const every = 4000
 const nothing = () => {}
@@ -21,7 +21,7 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
 })
 
 function useRun(id: string | undefined, onEnd: () => void) {
-  const [state, setState] = useState<{ id: string; run: Run }>()
+  const [state, setState] = useState<{ id: string; run?: Run }>()
 
   useEffect(() => {
     if (!id) return
@@ -35,7 +35,8 @@ function useRun(id: string | undefined, onEnd: () => void) {
           })
           if (run.outcome) return onEnd()
         } catch (error) {
-          if (error instanceof Refused && error.code !== 'unavailable' || error instanceof Unreadable) return
+          if (error instanceof Refused && error.code === 'not_owner') setState({ id })
+          else if (error instanceof Refused && error.code !== 'unavailable' || error instanceof Unreadable) return
         }
         await wait(delay, stop.signal)
       }
@@ -44,7 +45,7 @@ function useRun(id: string | undefined, onEnd: () => void) {
     return () => stop.abort()
   }, [id, onEnd])
 
-  return state?.id === id ? state?.run : undefined
+  return state && state.id === id ? { run: state.run, away: !state.run } : undefined
 }
 
 export function useLive(): Store {
@@ -54,18 +55,20 @@ export function useLive(): Store {
   const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => getThread(selected, signal), refetchInterval: every, enabled: !!selected, retry })
   const last = thread.data?.turns.at(-1)
   const refresh = useMemo(() => () => void client.invalidateQueries(), [client])
-  const run = useRun(last?.outcome === 'unfinished' ? last.run_id : undefined, refresh)
+  const followed = useRun(last?.outcome === 'unfinished' ? last.run_id : undefined, refresh)
+  const run = followed?.run
   const threads = list.data?.threads
 
-  const projects = useMemo(() => [...new Set(threads?.map(item => item.project).filter(Boolean))].map(name => ({ id: name, name })), [threads])
-  const blocks = useMemo(() => toBlocks(thread.data?.turns ?? [], run), [thread.data, run])
+  const projects = useMemo(() => toProjects(threads ?? []), [threads])
+  const away = followed?.away && last?.outcome === 'unfinished' ? last.run_id : undefined
+  const blocks = useMemo(() => [...toBlocks(thread.data?.turns ?? [], run), ...(away ? [elsewhere(away)] : [])], [thread.data, run, away])
 
   const chats = useMemo(() => {
     const all = (threads ?? []).map((item): Chat => ({
       id: item.id,
       title: item.title,
-      kind: item.project ? 'coding' : 'plain',
-      projectId: item.project || undefined,
+      kind: item.project_id ? 'coding' : 'plain',
+      projectId: item.project_id,
       status: item.state === 'failed' ? 'failed' : item.state === 'unfinished' && item.progress ? 'running' : 'idle',
       queue: [],
       blocks: [],
