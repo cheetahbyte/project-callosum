@@ -21,3 +21,5 @@ export { FileIcon } from "./FileIcon";
 export { ClockIcon } from "./ClockIcon";
 export { SettingsIcon } from "./SettingsIcon";
 export { MoreHorizontalIcon } from "./MoreHorizontalIcon";
+export { ArrowUpRightIcon } from "./ArrowUpRightIcon";
+export { RobotIcon } from "./RobotIcon";

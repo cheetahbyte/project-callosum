@@ -5,7 +5,11 @@
   "scripts": {
     "dev": "vite",
     "dev:live": "vite --mode live --host 127.0.0.1",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && oxlint",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "test": "bun test",
     "build": "bun run check && vite build --mode live"
   },
@@ -33,6 +37,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "agentation": "^3.1.2",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"

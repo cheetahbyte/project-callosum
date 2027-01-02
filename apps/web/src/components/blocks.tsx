@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { AlertCircleIcon, CheckIcon, ChevronRightIcon, FolderIcon, StopIcon } from '@/components/icons'
 import { Markdown } from '@/components/markdown'
+import { SubagentsInline } from '@/components/subagents-panel'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Spinner } from '@/components/ui/spinner'
@@ -18,9 +19,11 @@ type Props = {
   onExpand: (expanded: boolean) => void
   onOpen: (id: string) => void
   onResume?: () => void
+  selectedSubagentId?: string | null
+  onInspectSubagent?: (id: string | null) => void
 }
 
-export function BlockView({ block, previous, chat, chats, expanded, onExpand, onOpen, onResume }: Props) {
+export function BlockView({ block, previous, chat, chats, expanded, onExpand, onOpen, onResume, selectedSubagentId, onInspectSubagent }: Props) {
   const bubbles = chat.kind === 'assistant'
   const reply = previous?.type === 'text' && previous.from === 'you'
   const gap = reply ? (bubbles ? 'mt-5' : 'mt-12') : 'mt-5'
@@ -116,6 +119,12 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
           <ChevronRightIcon className="size-4 text-muted-foreground" />
         </button>
       )
+    }
+
+    case 'delegation': {
+      const items = (chat.subagents ?? []).filter(item => block.subagentIds.includes(item.id))
+      if (items.length === 0) return null
+      return <SubagentsInline label={block.label} subagents={items} selectedId={selectedSubagentId ?? null} onInspect={id => onInspectSubagent?.(id)} />
     }
 
     case 'changes':
