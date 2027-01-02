@@ -125,9 +125,11 @@ func TestHostedJobStopAndCleanShutdownSettle(t *testing.T) {
 	c := client.New(path)
 	first := startCheckJob(ctx, t, c, "first", gate)
 	second := wire.StartJobRequest{RequestID: "second", Command: jobCommand("check", gate)}
-	if _, err := c.StartJob(ctx, second); !client.IsCode(err, wire.CodeBusy) {
-		t.Fatalf("concurrent job = %v, want workspace busy", err)
+	started, err := c.StartJob(ctx, second)
+	if err != nil || started.Duplicate || started.Job.ID == "" {
+		t.Fatalf("job beside the first = %+v, %v", started, err)
 	}
+	id := started.Job.ID
 	other := client.New(path)
 	if j, err := other.StopJob(ctx, first); err != nil || j.ID != first || (j.State != "stopping" && j.State != "stopped") {
 		t.Fatalf("stop = %+v, %v", j, err)
@@ -135,30 +137,6 @@ func TestHostedJobStopAndCleanShutdownSettle(t *testing.T) {
 	stopped := waitJob(ctx, t, other, first, func(j wire.Job) bool { return j.State == "stopped" })
 	if stopped.ExitCode == nil || *stopped.ExitCode != 143 {
 		t.Fatalf("stopped job = %+v", stopped)
-	}
-	// The busy refusal did not use this request ID.
-	// Waiting for an observed settlement is separate from releasing
-	// its writer slot, so explicitly retry a still-busy admission.
-	var id string
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for id == "" {
-		started, err := c.StartJob(ctx, second)
-		if err == nil {
-			if started.Duplicate || started.Job.ID == "" {
-				t.Fatalf("busy refusal reserved a receipt: %+v", started)
-			}
-			id = started.Job.ID
-			break
-		}
-		if !client.IsCode(err, wire.CodeBusy) {
-			t.Fatal(err)
-		}
-		select {
-		case <-tick.C:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
 	}
 	if err := h.stop(); err != nil {
 		t.Fatal(err)

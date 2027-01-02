@@ -49,9 +49,6 @@ func OpenRuntime(path string, protection ShellProtection) (*Workspace, error) {
 	return openShellWorkspace(path, OpenWritable, protection)
 }
 
-// OpenConnected opens a long-lived Computer workspace with native shell
-// execution. Only hold the writer slot during each operation so an idle
-// pairing does not prevent other runtimes from using the same directory.
 func OpenConnected(path string) (*Workspace, error) {
 	return openShellWorkspace(path, OpenEditable, ShellProtection{})
 }

@@ -16,9 +16,13 @@ An unknown remote tool outcome alone must not end the agent run. Tell the agent 
 
 Steer the current run with Enter, queue a new turn with Option+Enter, or open a separate contextual chat with `/side`. Side chats stay tool-free so they cannot interfere with the working checkout. Only a successful turn advances the queue automatically: later instructions may depend on work that did not finish. A failure, stop or interruption holds the queue for the user.
 
+## Agents sharing a folder
+
+Several agents and background jobs may work in the same folder at once. A chat can hold its folder for hours while delegated work runs elsewhere, and refusing other work until then costs more than an occasional conflict. File edits are refused when the file changed since the agent read it. The accepted cost is that shell and Git commands can still interfere; worktrees are offered for separation, never required. Only cleanup and incoming transfers need a folder alone, so a checkout is not removed or replaced under a working agent.
+
 ## Background commands
 
-An agent may start a command in the background and keep editing while it runs, including across turns. Development servers and long checks are useless if the agent must wait for them. The accepted cost is that the command can see or change files mid-edit. This holds only for commands the agent itself starts: a second agent or a separately started job is still refused while an agent works. When such a command ends by itself, the agent is told and continues without a user message. After a failed or stopped turn it is not, and a command stopped on purpose stays silent.
+An agent may start a command in the background and keep editing while it runs, including across turns. Development servers and long checks are useless if the agent must wait for them. The accepted cost is that the command can see or change files mid-edit. When such a command ends by itself, the agent is told and continues without a user message. After a failed or stopped turn it is not, and a command stopped on purpose stays silent.
 
 ## Assistant follow-through
 

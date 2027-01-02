@@ -292,7 +292,7 @@ func TestProjectAssignmentAcceptsWorktreeOptions(t *testing.T) {
 	}
 }
 
-func TestProjectAssignmentCLIIsolatesWorkAndRefusesBusySource(t *testing.T) {
+func TestProjectAssignmentCLISharesOrIsolatesWork(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("CALLOSUM_HOME", t.TempDir())
@@ -323,12 +323,12 @@ func TestProjectAssignmentCLIIsolatesWorkAndRefusesBusySource(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("source did not start")
 	}
-	if _, diag, code := projectRun(t, "assign", "ada", "busy"); code == 0 || !strings.Contains(diag, "using this directory") {
-		t.Fatalf("busy assignment: %d %s", code, diag)
+	if _, diag, code := projectRun(t, "assign", "ada", "beside"); code != 0 {
+		t.Fatalf("assignment beside live work: %d %s", code, diag)
 	}
 	var work agentRunView
 	projectJSON(t, &work, "assign", "--json", "--request-id", "isolated", "--name", "Second session", "--worktree", "--revision", head, "--branch", "cli-assignment", "ada", "separate task")
-	if work.Run.Outcome != "completed" || len(gateway.requests()) != 2 {
+	if work.Run.Outcome != "completed" || len(gateway.requests()) != 3 {
 		t.Fatalf("assignment = %+v, requests = %d", work, len(gateway.requests()))
 	}
 	projectJSON(t, &p, "status")

@@ -205,7 +205,7 @@ Use the printed responsibility ID to start work now or schedule one check-in:
 ./callosum assistant inbox
 ```
 
-Set `responsibility` to the printed ID, `trigger` to a unique trigger ID and `due` to an RFC3339 time. Scheduling waits in the foreground for one due time; keep the process alive. Losing or cancelling it before dispatch leaves no timer, and missed windows or busy workspaces are not retried. A check-in starts a saved agent run with local tools and may incur model usage; it needs the Soma settings above. The timeout bounds the run, not the wait. See [check-ins](specs/assistants-and-projects.md#responsibilities--schedules).
+Set `responsibility` to the printed ID, `trigger` to a unique trigger ID and `due` to an RFC3339 time. Scheduling waits in the foreground for one due time; keep the process alive. Losing or cancelling it before dispatch leaves no timer, and missed windows are not retried. A check-in starts a saved agent run with local tools and may incur model usage; it needs the Soma settings above. The timeout bounds the run, not the wait. See [check-ins](specs/assistants-and-projects.md#responsibilities--schedules).
 
 The inbox is a checkout-scoped, offline view of the latest recorded trigger per responsibility. Use its run and conversation IDs with `history` and `resume` to inspect saved results without another model call; `assistant status reviewer` shows that assistant's responsibilities and triggers. The [inbox](specs/assistants-and-projects.md#responsibilities--schedules) also exposes a JSON read interface.
 
@@ -250,7 +250,7 @@ set due (date -u -v+1M '+%Y-%m-%dT%H:%M:%SZ')
 ./callosum automation run --request-id "check-$due" --at "$due" --start-within 30s --timeout 5m --cwd "$PWD" -- /usr/bin/git diff --check
 ```
 
-Keep the foreground process alive. It launches the exact arguments as your OS user with an empty environment and closed stdin. The directory is not a sandbox. If the start window passes or the workspace is busy at dispatch, nothing runs. Repeating the same command with the same request ID and timestamp reports the original run without launching again.
+Keep the foreground process alive. It launches the exact arguments as your OS user with an empty environment and closed stdin. The directory is not a sandbox. If the start window passes, or cleanup or a transfer holds the workspace at dispatch, nothing runs. Repeating the same command with the same request ID and timestamp reports the original run without launching again.
 
 Use `./callosum history RUN_ID` to inspect the outcome offline. History keeps a command fingerprint, not arguments or output. If the owner dies after recording launch intent, check for possible effects before scheduling another run. Recovery never replays the command.
 
@@ -270,7 +270,7 @@ Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` 
 
 File tools take paths relative to the workspace; an absolute path or one that leaves the workspace is rejected as an invalid argument. `find` matches file names and `grep` matches lines of text files with RE2 regular expressions; both run in-process, follow no symlinks, skip `.git`, `node_modules` and similar directories, and stop after 10 seconds, 50,000 entries or 64 MiB read, saying so in the result. **File changes persist even with `--ephemeral`.**
 
-One Callosum agent run works in a workspace at a time. It holds an exclusive lock on the workspace directory, so a second concurrent agent run in the same directory, durable or `--ephemeral`, is refused before anything is recorded or sent; resending the request ID of the run that holds the directory reports that run instead. Runs it delegates share its workspace. `ask`, contextual follow-ups and `steer` are not agent runs and are not refused.
+Several agents and background jobs can work in the same directory at once. File edits are refused if the file changed since the agent read it, but shell and Git commands are not coordinated: agents share the branch, index and build output. Use `--worktree` when work should stay separate. Only worktree cleanup and incoming transfers need a directory to themselves; a run started at that moment is refused before anything is recorded or sent. Resending the request ID of a live run reports that run instead of starting another.
 
 Every agent run starts with short Callosum guidance plus the workspace path, platform and current Git branch; these go to the model provider and count toward `--max-context-bytes`. In every agent run, Callosum also sends `AGENTS.md` from the current directory, if present, to the model with every request as untrusted project guidance. It never reads parent directories, symlinks that leave the workspace, or anything but a regular UTF-8 text file of at most 32,768 bytes. The guidance is labeled as untrusted advice from whoever controls the workspace: trusting the agent does not make repository text a user instruction, and the guidance cannot change limits or override your request. Each agent run prints `project_guidance=loaded path=AGENTS.md bytes=N sha256=...` or `project_guidance=skipped path=AGENTS.md reason=...` (`absent`, `empty`, `too_large`, `not_text`, `not_regular`, `outside` or `unreadable`) on stderr, never the text itself. Each run reads the file again; the guidance is not saved in local history, and a continuation sends only the current version, once. It counts toward `--max-context-bytes`. Side questions, follow-ups and delegated runs never read it.
 
@@ -328,7 +328,7 @@ curl --unix-socket "$socket" -H 'Content-Type: application/json' \
   http://localhost/v1/jobs
 ```
 
-Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an ID. Use a job ID at `GET /v1/jobs/ID` for status, `GET /v1/jobs/ID/output?from=0` for retained output (base64 in JSON), or `POST /v1/jobs/ID/stop` to request cancellation. Resend the same request ID and arguments to recover an uncertain start without launching twice. The host must stay alive for the job to continue. A job uses the configured checkout's writer slot and runs as the host's OS user. Paired network and browser clients cannot use this API.
+Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an ID. Use a job ID at `GET /v1/jobs/ID` for status, `GET /v1/jobs/ID/output?from=0` for retained output (base64 in JSON), or `POST /v1/jobs/ID/stop` to request cancellation. Resend the same request ID and arguments to recover an uncertain start without launching twice. The host must stay alive for the job to continue. A job runs in the configured checkout, beside any agents there, as the host's OS user. Paired network and browser clients cannot use this API.
 
 ## One assistant across projects
 
@@ -340,7 +340,7 @@ Ask the main assistant which models are available before choosing one for an ass
 
 Access dedicated per-project chats from the command line (`callosum project chat ASSISTANT "message"`, `callosum read project-agent-chats`).
 
-Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. While the checkout is busy, chat can answer without using workspace tools. When chat-launched work finishes, the originating chat receives its status immediately. The assistant then uses one additional tool-free model turn to report back with the result, without waiting for another message from you. This turn can incur inference costs. See [proactive replies](specs/assistants-and-projects.md#projects--coding-sessions). The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](specs/assistants-and-projects.md#projects--coding-sessions) and [session events](specs/assistants-and-projects.md#projects--coding-sessions).
+Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. When chat-launched work finishes, the originating chat receives its status immediately. The assistant then uses one additional tool-free model turn to report back with the result, without waiting for another message from you. This turn can incur inference costs. See [proactive replies](specs/assistants-and-projects.md#projects--coding-sessions). The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](specs/assistants-and-projects.md#projects--coding-sessions) and [session events](specs/assistants-and-projects.md#projects--coding-sessions).
 
 ## Hosted project agent turns
 

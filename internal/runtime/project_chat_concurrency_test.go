@@ -1,7 +1,6 @@
 package runtime_test
 
 import (
-	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -68,23 +67,20 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 		}
 		conversation = run.ConversationID
 		rec, err := client.RunRecord(ctx, run.RunID)
-		if err != nil || rec.Tools || rec.SideOf != "" {
-			t.Fatalf("busy chat was not saved as an ordinary tool-less turn: %+v, %v", rec, err)
+		if err != nil || !rec.Tools || rec.SideOf != "" {
+			t.Fatalf("chat beside live work was not saved as an ordinary agent turn: %+v, %v", rec, err)
 		}
 		_, _, err = client.ProjectAgentChat(ctx, p.ID, a.ID, message, opt)
 		if duplicate := lifeRefusal(t, err, runtime.RefusedDuplicate); duplicate.RunID != run.RunID {
 			t.Fatalf("duplicate named run %s, want %s", duplicate.RunID, run.RunID)
 		}
 	}
-	if _, err := client.Run(ctx, runtime.Request{Prompt: "a second writer", Model: chat.model()}, nil); !errors.Is(err, runtime.ErrWorkspaceBusy) {
-		t.Fatalf("second writer error = %v, want workspace busy", err)
-	}
 	if reqs := chat.requests(); len(reqs) != 2 {
 		t.Fatalf("got %d requests, want two", len(reqs))
 	} else {
 		for _, req := range reqs {
-			if len(req.Tools) != 0 || !strings.Contains(req.System, "BUSY_PROFILE") || strings.Contains(req.System, "BUSY_SKILL") {
-				t.Fatalf("busy chat should send the profile but no tools: %+v", req)
+			if !slices.Equal(toolNames(req), append(slices.Clone(rootTools), "start_session", "load_skill")) || !strings.Contains(req.System, "BUSY_PROFILE") || strings.Contains(req.System, "BUSY_SKILL") {
+				t.Fatalf("chat beside live work should send the profile and all tools: %+v", req)
 			}
 		}
 		if !strings.Contains(reqs[0].System, "<skill name=\"release\" source=\"project\">\nBUSY_SELECTED_SKILL\n</skill>") ||

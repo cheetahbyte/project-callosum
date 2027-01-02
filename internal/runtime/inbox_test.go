@@ -95,6 +95,14 @@ func TestAssistantInboxDistinguishesLiveAndNotAccepted(t *testing.T) {
 	trigger(t, rt, gateway, busy.ID, "older-success")
 
 	ctx, cancel := context.WithCancel(deadline(t))
+	reader := reopen(dataDir, workspace)
+	release := occupy(t, workspace)
+	w, _, err := reader.Trigger(ctx, busy.ID, runtime.TriggerOptions{TriggerID: "busy", Model: gateway.model()})
+	release()
+	if !errors.Is(err, runtime.ErrWorkspaceBusy) || w.ID != "busy" || w.RunID != "" {
+		cancel()
+		t.Fatalf("busy fixture = %+v, %v; want a recorded trigger without a run", w, err)
+	}
 	accepted := make(chan runtime.Accepted, 1)
 	finished := make(chan struct{})
 	go func() {
@@ -120,27 +128,22 @@ func TestAssistantInboxDistinguishesLiveAndNotAccepted(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("live fixture timed out before acceptance")
 	}
-	reader := reopen(dataDir, workspace)
-	w, _, err := reader.Trigger(ctx, busy.ID, runtime.TriggerOptions{TriggerID: "busy", Model: gateway.model()})
-	if !errors.Is(err, runtime.ErrWorkspaceBusy) || w.ID != "busy" || w.RunID != "" {
-		t.Fatalf("busy fixture = %+v, %v; want a recorded trigger without a run", w, err)
-	}
 	view, err := reader.ReadInbox(ctx)
 	if err != nil || len(view.Items) != 2 {
 		t.Fatalf("read inbox = %+v, %v; want two rows", view, err)
 	}
-	if row := view.Items[0]; row.TriggerID != "busy" || row.Outcome != "not_accepted" || row.RunID != "" || row.ConversationID != "" || row.Live {
+	if row := view.Items[1]; row.TriggerID != "busy" || row.Outcome != "not_accepted" || row.RunID != "" || row.ConversationID != "" || row.Live {
 		t.Errorf("read inbox unaccepted row = %+v", row)
 	}
 	got, err := reader.AssistantInbox(ctx)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("inbox = %+v, %v; want two rows", got, err)
 	}
-	if row := got[0]; row.TriggerID != "busy" || row.ResponsibilityID != busy.ID || row.Outcome != "not_accepted" ||
+	if row := got[1]; row.TriggerID != "busy" || row.ResponsibilityID != busy.ID || row.Outcome != "not_accepted" ||
 		row.RunID != "" || row.ConversationID != "" || row.Live {
 		t.Errorf("inbox did not show latest trigger as not accepted: %+v", row)
 	}
-	if row := got[1]; row.TriggerID != "live" || row.ResponsibilityID != live.ID || row.Outcome != runtime.OutcomeUnfinished ||
+	if row := got[0]; row.TriggerID != "live" || row.ResponsibilityID != live.ID || row.Outcome != runtime.OutcomeUnfinished ||
 		row.RunID != link.RunID || row.ConversationID != link.ConversationID || !row.Live {
 		t.Errorf("inbox did not show live run: %+v", row)
 	}

@@ -179,13 +179,8 @@ func TestWatchCommitsDoesNotRetryBusyOccurrenceAcrossOwners(t *testing.T) {
 	baseline := fixtureGit(t, dir, "rev-parse", "HEAD")
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "inspect changes")
-	g := lifeNewGate()
-	busy := newScripted(t, func(_ int, _ wire.Request) string {
-		g.hold()
-		return answer("done")
-	})
-	held := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: busy.model()}, g)
-	held.seen.accepted(t)
+	release := occupy(t, dir)
+	defer release()
 	gateway := done(t)
 	opt := runtime.CommitWatchOptions{Timeout: time.Minute}
 	var revision string
@@ -217,9 +212,7 @@ func TestWatchCommitsDoesNotRetryBusyOccurrenceAcrossOwners(t *testing.T) {
 			t.Fatalf("first=%t: watch = %v, started = %t, settled = %+v", first, err, started, settled)
 		}
 		if first {
-			if _, err := held.finish(t, g); err != nil {
-				t.Fatal(err)
-			}
+			release()
 		}
 	}
 	if len(gateway.requests()) != 0 {

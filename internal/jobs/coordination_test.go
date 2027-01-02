@@ -92,24 +92,22 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 	}
 }
 
-func TestSecondJobInAWorkspaceIsRefusedNamingTheFirst(t *testing.T) {
+func TestJobsShareAWorkspace(t *testing.T) {
 	f := newFixture(t)
 	owner, other := f.client(), f.client()
-	mark := f.path("mark")
-	first := start(t, owner, jobs.Request{Workspace: f.dir, Command: helperCommand("wait", f.path("never"))})
+	gate := f.path("gate")
+	first := start(t, owner, jobs.Request{Workspace: f.dir, Command: helperCommand("wait", gate)})
 	for name, m := range map[string]*jobs.Manager{"the owner": owner, "a second client": other} {
-		_, err := m.Start(t.Context(), jobs.Request{Workspace: f.dir, Command: helperCommand("stubborn", mark)})
-		busy, ok := errors.AsType[*jobs.BusyError](err)
-		if !ok || busy.JobID != first.ID || !errors.Is(err, jobs.ErrWorkspaceBusy) {
-			t.Fatalf("Start by %s while a job runs: %v", name, err)
+		h := start(t, m, jobs.Request{Workspace: f.dir, Command: helperCommand("print", "out\n", "", "0")})
+		if j := settled(t, h); j.State != jobs.StateExited || exitCode(j) != 0 {
+			t.Fatalf("job by %s beside the first = %+v", name, j)
 		}
 	}
-	if list, err := other.List(t.Context(), f.dir); err != nil || len(list) != 1 {
-		t.Fatalf("List = %+v, %v; want only the first job", list, err)
+	if j := status(t, other, f.dir, first.ID); j.State != jobs.StateRunning {
+		t.Fatalf("first job = %+v, want it running", j)
 	}
-	if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a refused command ran: %v", err)
-	}
+	f.release(gate)
+	settled(t, first)
 }
 
 func TestWorkspaceReachedThroughASymlinkIsTheSameWorkspace(t *testing.T) {

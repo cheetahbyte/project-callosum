@@ -405,9 +405,9 @@ func TestShellReportsLaunchFailure(t *testing.T) {
 func TestShellHoldsWriterSlot(t *testing.T) {
 	dir := t.TempDir()
 	ws := openN(t, dir)
-	if other, err := localtools.OpenWritable(dir); err == nil {
+	if other, err := localtools.OpenExclusive(dir); err == nil {
 		_ = other.Close()
-		t.Fatal("writable workspace opened beside a native one")
+		t.Fatal("exclusive workspace opened beside a native one")
 	}
 
 	done := make(chan shellResult)

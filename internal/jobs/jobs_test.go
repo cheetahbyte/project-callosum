@@ -268,7 +268,7 @@ func exitCode(j jobs.Job) int {
 }
 
 func writerFree(dir string) bool {
-	ws, err := localtools.OpenWritable(dir)
+	ws, err := localtools.OpenExclusive(dir)
 	if err != nil {
 		return false
 	}
@@ -505,13 +505,13 @@ func TestRefusalsStartAndRecordNothing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	ws, err := localtools.OpenWritable(f.dir)
+	ws, err := localtools.OpenExclusive(f.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = m.Start(ctx, jobs.Request{Workspace: f.dir, Command: cmd})
-	if busy, named := errors.AsType[*jobs.BusyError](err); !errors.Is(err, jobs.ErrWorkspaceBusy) || named {
-		t.Fatalf("Start in a workspace an agent run holds: %v (job %+v)", err, busy)
+	if !errors.Is(err, jobs.ErrWorkspaceBusy) {
+		t.Fatalf("Start in a reserved workspace: %v", err)
 	}
 	if _, err = m.Start(ctx, jobs.Request{Workspace: filepath.Join(f.dir, "missing"), Command: cmd}); !errors.Is(err, jobs.ErrWorkspace) {
 		t.Fatalf("Start in a busy workspace: %v", err)

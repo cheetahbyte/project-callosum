@@ -48,11 +48,6 @@
 // actionable messages that contain neither host paths nor tool arguments, so
 // they are safe to return to the model and to log.
 //
-// A writable Workspace holds a non-blocking exclusive flock on the root
-// directory until Close, so at most one Callosum writer, in any process, uses
-// a directory at a time; the kernel releases it when the process exits, and
-// no lock file is left behind; a second open fails with an error that wraps
-// ErrBusy. Mutations within a Workspace are serialized.
 // Close waits for a running mutation or command before releasing the slot.
 // External writers (editors, git, shells) are not locked out: a revision
 // check just before publishing narrows, but cannot close, the window in which
@@ -80,6 +75,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"unicode/utf8"
 )
@@ -122,18 +118,22 @@ func Open(path string) (*Workspace, error) {
 	return &Workspace{root: root}, nil
 }
 
-var ErrBusy = errors.New("another Callosum writer is using this workspace; wait for it to finish")
+var ErrBusy = errors.New("the workspace is in use; try again shortly")
 
 // ErrMoved reports that the path no longer names the directory that was
 // opened, so its writer slot protects nothing at that path.
 var ErrMoved = errors.New("the workspace was moved or replaced")
 
-func OpenWritable(path string) (*Workspace, error) {
+func OpenWritable(path string) (*Workspace, error) { return openWriter(path, false) }
+
+func OpenExclusive(path string) (*Workspace, error) { return openWriter(path, true) }
+
+func openWriter(path string, exclusive bool) (*Workspace, error) {
 	w, err := Open(path)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := w.takeWriter()
+	dir, err := w.takeWriter(exclusive)
 	if err != nil {
 		_ = w.root.Close()
 		return nil, fmt.Errorf("open workspace: %w", err)
@@ -148,10 +148,6 @@ func OpenWritable(path string) (*Workspace, error) {
 // The OS still decides whether any given edit can write to its target.
 func SupportsEdit() bool { return writerSupported }
 
-// OpenEditable opens a pinned root for read and revision-checked edit. It
-// takes the same writer slot as OpenWritable, but only for the duration of
-// each edit, so serving reads does not exclude other Callosum writers. It
-// never offers file creation or shell.
 func OpenEditable(path string) (*Workspace, error) {
 	if !SupportsEdit() {
 		return nil, errors.New("workspace writes are not supported on this platform")
@@ -169,12 +165,12 @@ func (w *Workspace) enableEdits() {
 	rand.Read(w.key)
 }
 
-func (w *Workspace) takeWriter() (*os.File, error) {
+func (w *Workspace) takeWriter(exclusive bool) (*os.File, error) {
 	dir, err := w.root.Open(".")
 	if err != nil {
 		return nil, accessError(err)
 	}
-	if err := lockDir(dir); err != nil {
+	if err := lockDir(dir, exclusive); err != nil {
 		closeReadOnly(dir)
 		return nil, err
 	}
@@ -632,7 +628,7 @@ func (w *Workspace) target(path string) (dir *os.Root, name, clean string, err e
 // ctx is cancelled while waiting.
 func (w *Workspace) locked(ctx context.Context, fn func() (any, error)) (any, error) {
 	if w.lock == nil {
-		lock, err := w.takeWriter()
+		lock, err := w.takeWriter(false)
 		if err != nil {
 			return nil, err
 		}
@@ -689,8 +685,12 @@ func (w *Workspace) create(ctx context.Context, path string, content []byte) (an
 	})
 }
 
+var replacing sync.Mutex
+
 func (w *Workspace) replace(ctx context.Context, path, rev string, change func([]byte) ([]byte, error)) (any, error) {
 	return w.locked(ctx, func() (any, error) {
+		replacing.Lock()
+		defer replacing.Unlock()
 		dir, name, clean, err := w.target(path)
 		if err != nil {
 			return nil, err

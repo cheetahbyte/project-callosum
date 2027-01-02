@@ -329,30 +329,23 @@ func TestEnqueueRefusalsRecordNothing(t *testing.T) {
 	}
 }
 
-func TestQueuedMessageWaitsForTheWorkspaceWriter(t *testing.T) {
-	first, other := lifeNewGate(), lifeNewGate()
-	gateway := newScripted(t, func(n int, req wire.Request) string {
-		if lastText(req) == "other work" {
-			other.hold()
-			return answer("other done")
-		}
-		return lifeStep(first)(n, req)
-	})
-	rt, _ := queueHost(t, gateway, runtime.Seams{})
+func TestQueuedMessageWaitsForAReservedWorkspace(t *testing.T) {
+	first := lifeNewGate()
+	gateway := newScripted(t, lifeStep(first))
+	rt, opt := queueHost(t, gateway, runtime.Seams{})
 	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold}, first)
 	a := run.seen.accepted(t)
 	enqueue(t, rt, a, "r1", "first")
 	if _, err := run.finish(t, first); err != nil {
 		t.Fatal(err)
 	}
-	busy := lifeStart(t, rt, runtime.Request{Prompt: "other work"}, other)
+	release := occupy(t, opt.Workspace)
+	defer release()
 	serveQueue(t, rt)
 	time.Sleep(600 * time.Millisecond)
 	if got := queueStates(readQueue(t, rt, a.ConversationID)); got != "first=queued" {
-		t.Errorf("queue while another chat writes = %q", got)
+		t.Errorf("queue while the workspace is reserved = %q", got)
 	}
-	if _, err := busy.finish(t, other); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	awaitQueue(t, rt, a.ConversationID, "first=started")
 }

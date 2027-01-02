@@ -180,7 +180,7 @@ func TestBrowserAnswersAQuestion(t *testing.T) {
 	e.wantModelRequests(3)
 }
 
-func TestBrowserStartsAWorktreeBesideBusyWork(t *testing.T) {
+func TestBrowserStartsChatsBesideBusyWork(t *testing.T) {
 	ctx := testCtx(t)
 	gate := make(chan struct{})
 	e := newDurableEnv(t, func(n int, s *somaSession) {
@@ -198,9 +198,10 @@ func TestBrowserStartsAWorktreeBesideBusyWork(t *testing.T) {
 	b := browser(t, web.Local(e.dataDir, nil))
 	list := browserCall[runtime.ProjectThreadsView](t, b, http.MethodGet, "/api/threads", nil, http.StatusOK)
 	next := map[string]any{"request_id": "here", "project_id": list.Threads[0].ProjectID, "prompt": "something else"}
-	refused := browserCall[wire.ErrorResponse](t, b, http.MethodPost, "/api/start", next, http.StatusConflict)
-	if refused.Error.Code != wire.CodeConversationBusy || !strings.Contains(refused.Error.Message, "using the workspace") {
-		t.Errorf("busy folder = %+v", refused.Error)
+	beside := browserCall[wire.StartResponse](t, b, http.MethodPost, "/api/start", next, http.StatusCreated)
+	collectAll(ctx, t, at.c, beside.Run.RunID, client.Latest())
+	if beside.Run.Workspace != busy.Workspace {
+		t.Errorf("start in the project folder = %q, want %q", beside.Run.Workspace, busy.Workspace)
 	}
 	next["request_id"], next["worktree"] = "apart", true
 	apart := browserCall[wire.StartResponse](t, b, http.MethodPost, "/api/start", next, http.StatusCreated)
@@ -217,5 +218,5 @@ func TestBrowserStartsAWorktreeBesideBusyWork(t *testing.T) {
 	}
 	release(ctx, t, gate)
 	collectAll(ctx, t, at.c, busy.RunID, client.Latest())
-	e.wantModelRequests(2)
+	e.wantModelRequests(3)
 }

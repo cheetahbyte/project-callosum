@@ -126,9 +126,6 @@ func (s *chatSessionStart) request(start inference.SessionStart) error {
 	if len(s.starts) >= MaxChatWorkStarts {
 		return errors.New("this chat turn has reached the session limit")
 	}
-	if len(s.starts) > 0 && (!s.starts[0].Worktree || !start.Worktree) {
-		return errors.New("this chat turn has already requested a session; all parallel sessions need separate worktrees")
-	}
 	s.starts = append(s.starts, start)
 	return nil
 }
@@ -145,7 +142,7 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	work := sessionRunOptions(start, opt.Model)
 	work.Questions, work.questionOrigin = opt.Questions, source.ConversationID
 	work.ID = "chat-" + sourceRun
-	if start.Worktree {
+	if start.Worktree || index > 0 {
 		work.ID = fmt.Sprintf("%s-w%d", work.ID, index)
 	}
 	work.Observe = func(e Event) {

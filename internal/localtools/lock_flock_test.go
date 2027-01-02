@@ -42,7 +42,7 @@ func TestClosedWorkspaceIsFreeWhileOtherProcessesStart(t *testing.T) {
 	dir := t.TempDir()
 	startChildrenUntilCleanup(t)
 	for i := range 2000 {
-		ws, err := localtools.OpenWritable(dir)
+		ws, err := localtools.OpenExclusive(dir)
 		if err != nil {
 			t.Fatalf("open %d after the previous writer closed: %v", i, err)
 		}

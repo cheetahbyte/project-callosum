@@ -150,9 +150,9 @@ func TestProjectAssignmentPlacementWorksWhileSourceIsBusy(t *testing.T) {
 	})
 	live := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	live.seen.accepted(t)
-	opt := runtime.AgentRunOptions{ID: "refused", Model: gateway.model()}
-	if _, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "refuse shared writer", opt); !errors.Is(err, runtime.ErrWorkspaceBusy) {
-		t.Fatalf("same checkout error = %v", err)
+	opt := runtime.AgentRunOptions{ID: "shared", Model: gateway.model()}
+	if work, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "work beside it", opt); err != nil || work.Outcome != "completed" {
+		t.Fatalf("same checkout = %+v, %v", work, err)
 	}
 	opt.ID, opt.Name = "isolated", "Isolated assignment"
 	opt.Placement = runtime.SessionPlacement{Worktree: true, Branch: "assignment"}
@@ -179,10 +179,10 @@ func TestProjectAssignmentPlacementWorksWhileSourceIsBusy(t *testing.T) {
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join(source, "work.txt")); !found || !errors.Is(err, os.ErrNotExist) || len(project.Workspaces) != 2 || len(gateway.requests()) != 3 {
+	if _, err := os.Stat(filepath.Join(source, "work.txt")); !found || !errors.Is(err, os.ErrNotExist) || len(project.Workspaces) != 2 || len(gateway.requests()) != 4 {
 		t.Fatalf("source stat=%v, checkouts=%v, requests=%d", err, project.Workspaces, len(gateway.requests()))
 	}
-	if run, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "write isolated", opt); err == nil || run.RunID != work.RunID || len(inspectProject(t, rt, p.ID).Workspaces) != 2 || len(gateway.requests()) != 3 {
+	if run, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "write isolated", opt); err == nil || run.RunID != work.RunID || len(inspectProject(t, rt, p.ID).Workspaces) != 2 || len(gateway.requests()) != 4 {
 		t.Fatalf("repeat = %+v, %v", run, err)
 	}
 	if _, err := live.finish(t, g); err != nil {

@@ -178,7 +178,7 @@ func TestAssistantChatStartsWorkInTwoProjectsAndReportsEachBack(t *testing.T) {
 	}
 }
 
-func TestAssistantChatRefusesUnassignedAndRepeatedProjects(t *testing.T) {
+func TestAssistantChatRefusesUnassignedProjectsAndRepeatsAssignedOnes(t *testing.T) {
 	s := setupTwoProjects(t)
 	if _, err := s.crumbleRT.RemoveProjectAgent(t.Context(), s.cortx.ID, s.assistant.ID); err != nil {
 		t.Fatal(err)
@@ -194,11 +194,11 @@ func TestAssistantChatRefusesUnassignedAndRepeatedProjects(t *testing.T) {
 	if _, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Try everything", runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(results, "not one of your assigned projects") != 2 || !strings.Contains(results, "already requested work in") {
+	if strings.Count(results, "not one of your assigned projects") != 2 {
 		t.Fatalf("tool results = %q", results)
 	}
-	if countSystem(gateway, "CRUMBLE-GUIDE") != 1 || countSystem(gateway, "CORTEX-GUIDE") != 0 {
-		t.Fatal("only the one valid start should run")
+	if countSystem(gateway, "CRUMBLE-GUIDE") != 2 || countSystem(gateway, "CORTEX-GUIDE") != 0 {
+		t.Fatal("both starts in the assigned project should run")
 	}
 }
 
@@ -222,38 +222,17 @@ func TestAssistantChatWithoutProjectsRefusesEveryStart(t *testing.T) {
 	}
 }
 
-func TestAssistantChatBusyCheckoutFailsOnlyThatProject(t *testing.T) {
+func TestAssistantChatReservedCheckoutFailsOnlyThatProject(t *testing.T) {
 	s := setupTwoProjects(t)
-	holding, release := make(chan struct{}), make(chan struct{})
-	work := workGateway(t, func(last string, _ wire.Request) string {
+	gateway := workGateway(t, func(last string, _ wire.Request) string {
 		if strings.Contains(last, "Investigate both") {
 			return calls(startWork("a", "crumble", "x"), startWork("b", "cortex", "x"))
 		}
 		return answer("Started.")
 	})
-	gateway := newScripted(t, func(n int, req wire.Request) string {
-		if strings.Contains(lastText(req), "HOLD") {
-			close(holding)
-			<-release
-			return answer("held")
-		}
-		return work.step(n, req)
-	})
-	held := make(chan error, 1)
-	go func() {
-		_, err := s.crumbleRT.Run(deadline(t), runtime.Request{Prompt: "HOLD", Model: gateway.model()}, nil)
-		held <- err
-	}()
-	select {
-	case <-holding:
-	case err := <-held:
-		t.Fatalf("holding run ended early: %v", err)
-	}
+	release := occupy(t, inspectProject(t, s.crumbleRT, s.crumble.ID).Workspaces[0].Workspace)
 	_, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Investigate both", runtime.AgentRunOptions{Model: gateway.model()})
-	close(release)
-	if heldErr := <-held; heldErr != nil {
-		t.Fatal(heldErr)
-	}
+	release()
 	if err == nil || !strings.Contains(err.Error(), `"crumble"`) || strings.Contains(err.Error(), `"cortex"`) {
 		t.Fatalf("want only crumble to fail: %v", err)
 	}

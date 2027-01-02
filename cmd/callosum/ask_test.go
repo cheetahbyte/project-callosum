@@ -349,11 +349,7 @@ func TestSideQuestionCancellation(t *testing.T) {
 	}
 }
 
-// TestSecondAgentRunInDirectoryIsRefused: while an agent run works in a
-// directory, a new prompt, an ephemeral prompt, a continuation of another
-// conversation and a handoff there are refused before anything is sent or
-// recorded, while ask still works; once the run ends a prompt works again.
-func TestSecondAgentRunInDirectoryIsRefused(t *testing.T) {
+func TestAgentRunsShareADirectory(t *testing.T) {
 	dir, _ := workspace(t)
 	home := shortHome(t)
 	g, p := gatedProvider(t, false)
@@ -368,25 +364,16 @@ func TestSecondAgentRunInDirectoryIsRefused(t *testing.T) {
 	primary := spawn(t, dir, env, primaryTask)
 	primaryRun := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
-	sent := len(p.requests())
 
-	const busy = "callosum: another Callosum agent run is using this directory; wait for it to finish (ask, steer or a follow-up to that run still work); nothing was sent"
 	for _, args := range [][]string{
 		{"second prompt"},
 		{"--ephemeral", "second prompt"},
 		{"resume", earlier, "second prompt"},
 		{"handoff", earlier, "second prompt"},
 	} {
-		out, diag, code := runChild(t, dir, env, args...)
-		if code != 1 || out != "" || strings.TrimSpace(diag) != busy {
-			t.Errorf("%q: status %d stdout %q stderr:\n%s", args, code, out, diag)
+		if out, diag, code := runChild(t, dir, env, args...); code != 0 || out != "other" {
+			t.Errorf("%q beside a live run: status %d stdout %q stderr:\n%s", args, code, out, diag)
 		}
-	}
-	if n := len(p.requests()); n != sent {
-		t.Fatalf("refused runs sent %d requests", n-sent)
-	}
-	if list, _, _ := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, "resume"); strings.Count(list, "\n") != 2 {
-		t.Errorf("refused runs recorded a conversation:\n%s", list)
 	}
 	if out, diag, code := runChild(t, dir, env, "ask", primaryRun, sideQuestion); code != 0 || out != "side answer" {
 		t.Errorf("ask while busy: status %d stdout %q:\n%s", code, out, diag)

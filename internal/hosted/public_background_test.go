@@ -99,15 +99,13 @@ func TestBackgroundCommandRunsBesideItsAgentAndReportsItsEnd(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	awaitJob(ctx, t, c, "running")
-	_, err := c.StartJob(ctx, callosum.StartJobRequest{RequestID: "other", Command: []string{"/usr/bin/true"}})
-	wantCode(t, "a separate job beside the agent", err, callosum.CodeBusy)
 	close(hold)
 	awaitTurns(ctx, t, c, run.ConversationID, 1)
 
 	next := publicStart(ctx, t, c, callosum.StartRequest{RequestID: "next", Prompt: "Go on", ConversationID: run.ConversationID}).Run
 	awaitTurns(ctx, t, c, run.ConversationID, 2)
 	awaitJob(ctx, t, c, "running")
-	if err = os.WriteFile(filepath.Join(e.workspace, "gate"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.workspace, "gate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	turns := awaitTurns(ctx, t, e.open(ctx, callosum.Options{}), run.ConversationID, 3)

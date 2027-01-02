@@ -31,7 +31,7 @@ var (
 	ErrDataDirRelative     = errors.New("the data directory must be absolute")
 	ErrWorkspaceUnresolved = errors.New("cannot resolve workspace")
 	ErrWorkspace           = errors.New("cannot open the current workspace")
-	ErrWorkspaceBusy       = errors.New("another Callosum agent run is using this workspace")
+	ErrWorkspaceBusy       = errors.New("the workspace is being cleaned up or is receiving files; try again shortly")
 	ErrStoreFailed         = errors.New("work history could not be saved; the run stopped and stays unfinished until the next durable prompt recovers it as interrupted")
 	ErrOutsideWorkspace    = errors.New("the path must name a file inside the current workspace")
 )

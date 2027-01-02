@@ -2,78 +2,85 @@ package runtime_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-func TestBusyWorkspaceRefusesASecondAgentRunOnly(t *testing.T) {
+func occupy(t *testing.T, workspace string) (release func()) {
+	t.Helper()
+	slot, err := localtools.OpenExclusive(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sync.OnceFunc(func() {
+		if err := slot.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestAgentRunsShareAWorkspace(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
-	gateway := newScripted(t, lifeStep(g))
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case lastText(req) == lifeHold:
+			g.hold()
+		case strings.Contains(lastText(req), "write beside"):
+			return calls(callBlock("w1", "write", `{"path":"beside.txt","content":"shared"}`))
+		}
+		return answer("done")
+	})
 	_, ended := lifeComplete(t, rt, runtime.Request{Prompt: "an earlier turn", Model: gateway.model()})
 	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
-	live := run.seen.accepted(t)
-	if names := toolNames(gateway.requests()[1]); !slices.Equal(names, rootTools) {
-		t.Fatalf("the live run offered %v, want an agent run", names)
-	}
+	run.seen.accepted(t)
 
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
-	sent := len(gateway.requests())
-	refused := runtime.Request{Prompt: "a second agent", Model: gateway.model(), RequestID: "busy-request-1"}
 	for name, req := range map[string]runtime.Request{
-		"prompt":       refused,
+		"prompt":       {Prompt: "write beside", Model: gateway.model()},
 		"continuation": {Prompt: "go on", Model: gateway.model(), Conversation: ended.ConversationID},
 		"ephemeral":    {Prompt: "unsaved", Model: gateway.model(), Ephemeral: true},
 	} {
-		var seen events
-		_, err := client.Run(deadline(t), req, seen.observe)
-		if !errors.Is(err, runtime.ErrWorkspaceBusy) || errors.Is(err, runtime.ErrWorkspace) {
-			t.Errorf("%s: error = %v, want %v", name, err, runtime.ErrWorkspaceBusy)
-		}
-		if len(seen.all) != 0 {
-			t.Errorf("%s: events %+v, want none", name, seen.all)
+		if res, err := client.Run(deadline(t), req, nil); err != nil || res.Outcome != inference.OutcomeCompleted {
+			t.Errorf("%s beside a live run = %+v, %v", name, res, err)
 		}
 	}
-	if got := len(gateway.requests()); got != sent {
-		t.Errorf("requests after refusals = %d, want %d", got, sent)
+	b, err := os.ReadFile(filepath.Join(workspace, "beside.txt")) //nolint:gosec // G304: a fixture file in the test's workspace
+	if err != nil || string(b) != "shared" {
+		t.Errorf("file written beside a live run = %q, %v", b, err)
 	}
-	list, err := client.Conversations(t.Context())
-	if err != nil || len(list) != 2 {
-		t.Errorf("conversations = %+v, %v; want only the ended and the live one", list, err)
-	}
-	if turns, err := client.Turns(t.Context(), ended.ConversationID); err != nil || len(turns) != 1 {
-		t.Errorf("ended conversation turns = %d, %v; want 1", len(turns), err)
-	}
-
-	if res, side := lifeComplete(t, client, runtime.Request{Prompt: "a side question", Model: gateway.model(), AskDuring: live.RunID}); side.SideKind != runtime.SideQuestion || res.Text != "answer to a side question" {
-		t.Errorf("side question: %+v, %+v", side, res)
-	}
-	if _, follow := lifeComplete(t, client, runtime.Request{Prompt: "a follow-up", Model: gateway.model(), Conversation: live.ConversationID}); follow.SideKind != runtime.SideFollowUp {
-		t.Errorf("follow-up: %+v", follow)
-	}
-	for _, r := range gateway.requests()[sent:] {
-		if len(r.Tools) != 0 {
-			t.Errorf("a text-only request offered %v", toolNames(r))
-		}
-	}
-
 	if done, err := run.finish(t, g); err != nil || done.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("live run: %+v, %v", done, err)
 	}
-	res, accepted := lifeComplete(t, client, refused)
-	if accepted.RunID != res.RunID || res.Text != "answer to a second agent" {
-		t.Errorf("resent request after the refusal: %+v, %+v", accepted, res)
-	}
-	if rec, err := client.RunRecord(t.Context(), res.RunID); err != nil || !rec.Tools || rec.ClientRequest != "busy-request-1" {
-		t.Errorf("resent run record: tools %v request %q, %v", rec.Tools, rec.ClientRequest, err)
-	}
 }
 
-func TestBusyWorkspaceRefusesAResentRequestIDAsDuplicate(t *testing.T) {
+func TestReservedWorkspaceRefusesRunsBeforeRecordingThem(t *testing.T) {
+	rt, workspace, _ := host(t, runtime.Seams{})
+	gateway := done(t)
+	release := occupy(t, workspace)
+	defer release()
+	req := runtime.Request{Prompt: "work", Model: gateway.model(), RequestID: "reserved-1"}
+	var seen events
+	if _, err := rt.Run(deadline(t), req, seen.observe); !errors.Is(err, runtime.ErrWorkspaceBusy) || errors.Is(err, runtime.ErrWorkspace) {
+		t.Fatalf("run in a reserved workspace = %v", err)
+	}
+	if list, err := rt.Conversations(t.Context()); err != nil || len(list) != 0 || len(seen.all) != 0 || len(gateway.requests()) != 0 {
+		t.Fatalf("the refused run left %+v, %v, events %+v", list, err, seen.all)
+	}
+	release()
+	lifeComplete(t, rt, req)
+}
+
+func TestResentRequestIDOfALiveRunIsADuplicate(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
@@ -88,17 +95,6 @@ func TestBusyWorkspaceRefusesAResentRequestIDAsDuplicate(t *testing.T) {
 	refusal := lifeRefusal(t, resent, runtime.RefusedDuplicate)
 	if refusal.RunID != live.RunID || refusal.ConversationID != live.ConversationID || refusal.Outcome != "unfinished" {
 		t.Errorf("refusal = %+v, want run %s of %s unfinished", refusal, live.RunID, live.ConversationID)
-	}
-	if errors.Is(resent, runtime.ErrWorkspaceBusy) {
-		t.Errorf("a duplicate was reported as busy: %v", resent)
-	}
-	for name, req := range map[string]runtime.Request{
-		"new request ID":   {Prompt: lifeHold, Model: gateway.model(), RequestID: "held-request-2"},
-		"blank request ID": {Prompt: lifeHold, Model: gateway.model()},
-	} {
-		if _, err := client.Run(deadline(t), req, seen.observe); !errors.Is(err, runtime.ErrWorkspaceBusy) {
-			t.Errorf("%s: error = %v, want %v", name, err, runtime.ErrWorkspaceBusy)
-		}
 	}
 	if len(seen.all) != 0 {
 		t.Errorf("events %+v, want none", seen.all)

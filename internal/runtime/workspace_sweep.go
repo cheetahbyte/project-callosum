@@ -299,7 +299,7 @@ func (s *workspaceSweep) claim(ctx context.Context, path string) (release func()
 	if err != nil {
 		return func() {}, "", err
 	}
-	slot, err := localtools.OpenWritable(path)
+	slot, err := localtools.OpenExclusive(path)
 	if err != nil {
 		hold()
 		if errors.Is(err, localtools.ErrBusy) {

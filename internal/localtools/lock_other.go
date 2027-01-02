@@ -9,7 +9,7 @@ import (
 
 const writerSupported = false
 
-func lockDir(*os.File) error {
+func lockDir(*os.File, bool) error {
 	return errors.New("workspace writes are not supported on this platform")
 }
 

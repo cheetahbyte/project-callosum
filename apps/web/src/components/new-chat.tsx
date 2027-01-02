@@ -49,8 +49,8 @@ export function NewChat({ projectId, store }: { projectId?: string; store: Store
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
             <DropdownMenuRadioGroup value={separate ? 'new' : 'here'} onValueChange={value => setSeparate(value === 'new')}>
-              <DropdownMenuRadioItem value="here"><span>Project folder<span className="block text-xs text-muted-foreground">One agent at a time</span></span></DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="new"><span>New worktree<span className="block text-xs text-muted-foreground">A separate copy, alongside other agents</span></span></DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="here"><span>Project folder<span className="block text-xs text-muted-foreground">Shared with other agents</span></span></DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="new"><span>New worktree<span className="block text-xs text-muted-foreground">A separate copy of the project</span></span></DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>}

@@ -44,11 +44,6 @@ type limits struct {
 	entries int
 }
 
-// Receiver accepts transfers into one directory. It is safe for concurrent
-// use. A destination appears in one step, complete and verified, and never
-// replaces anything. Publishing takes the localtools writer slot of the
-// directory and fails with localtools.ErrBusy if another writer holds it, so
-// callers must not hold the slot themselves.
 type Receiver struct {
 	path   string
 	root   *os.Root
@@ -443,7 +438,7 @@ func (r *Receiver) publish(in *incoming, check func() error) (err error) {
 	}
 	r.publishing.Lock()
 	defer r.publishing.Unlock()
-	slot, err := localtools.OpenWritable(r.path)
+	slot, err := localtools.OpenExclusive(r.path)
 	if errors.Is(err, localtools.ErrBusy) {
 		return fmt.Errorf("transfer: %w", localtools.ErrBusy)
 	}
