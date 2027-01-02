@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelected } from '@/lib/selected'
 import { effortNames, type Chat, type Effort, type ModelCatalog, type ModelChoice } from '@/mock/data'
 import type { Store } from '@/store'
-import { getAssistantChat, getAssistants, getModels, getQuestions, getThread, getThreads, messagePost, post, readRun, Refused, started, unclear, Unreadable, type Post, type Run } from './api'
+import { getAssistantChat, getAssistants, getInfo, getModels, getQuestions, getThread, getThreads, messagePost, post, readRun, Refused, restartHost as postRestartHost, started, unclear, Unreadable, type Post, type Run } from './api'
 import { assistantChats, elsewhere, toAssistants, toBlocks, toProjects, toQuestion } from './convert'
 
 const every = 4000
@@ -62,12 +62,14 @@ export function useLive(): Store {
   const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => assistant ? getAssistantChat(assistant.id, signal) : getThread(selected, signal), refetchInterval: every, enabled: !!roster.data && !!selected && selected !== 'new' && !selected.startsWith('new/'), retry })
   const asked = useQuery({ queryKey: ['questions'], queryFn: ({ signal }) => getQuestions(signal), refetchInterval: every, retry })
   const catalogQuery = useQuery({ queryKey: ['models'], queryFn: ({ signal }) => getModels(signal), staleTime: 60_000, retry })
+  const infoQuery = useQuery({ queryKey: ['info'], queryFn: ({ signal }) => getInfo(signal), refetchInterval: 60_000, retry })
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, ModelChoice>>({})
   const [notice, setNotice] = useState<{ key: string; text: string }>()
   const [busy, setBusy] = useState<string>()
   const [accepted, setAccepted] = useState<string>()
   const [stopped, setStopped] = useState<string>()
+  const [restarting, setRestarting] = useState(false)
   const sending = useRef(false)
   const doubtful = useRef<Post & { key: string; text: string }>(undefined)
   const current = useRef(selected)
@@ -159,12 +161,41 @@ export function useLive(): Store {
     }
   }, [catalogQuery.data])
 
+  const info = useMemo(() => {
+    const data = infoQuery.data
+    if (!data) return undefined
+    return {
+      version: data.version,
+      revision: data.revision,
+      latestVersion: data.latest_version,
+      releaseUrl: data.release_url,
+      updateAvailable: !!data.update_available,
+      updatePending: !!data.update_pending,
+    }
+  }, [infoQuery.data])
+
+  const restartHost = useCallback(async (): Promise<string | undefined> => {
+    setRestarting(true)
+    try {
+      await postRestartHost()
+      void client.invalidateQueries({ queryKey: ['info'] })
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Could not restart the host.'
+    } finally {
+      setRestarting(false)
+    }
+  }, [client])
+
   return {
     chats,
     projects,
     assistants,
     selected: assistant?.id ?? selected,
     host: 'Callosum',
+    info,
+    restarting,
+    restartHost,
     sample: false,
     stopping,
     busy: busy === key || stopping,

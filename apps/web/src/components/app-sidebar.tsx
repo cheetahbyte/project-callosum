@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Face } from '@/components/face'
-import { AlertCircleIcon, ChevronDownIcon, ChevronRightIcon, EditIcon, MoreHorizontalIcon, PlusIcon, SearchIcon } from '@/components/icons'
+import { AlertCircleIcon, ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EditIcon, MoreHorizontalIcon, PlusIcon, RefreshIcon, SearchIcon, XIcon } from '@/components/icons'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
 import { Spinner } from '@/components/ui/spinner'
@@ -22,9 +22,24 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
+  const [dismissed, setDismissed] = useState<string>()
+  const [copied, setCopied] = useState(false)
+  const [restartError, setRestartError] = useState<string>()
   const open = (id: string) => {
     store.open(id)
     setOpenMobile(false)
+  }
+  const info = store.info
+  const showUpdateCard = !!info && (info.updatePending || (info.updateAvailable && !!info.latestVersion && dismissed !== info.latestVersion))
+  const copyUpgrade = () => {
+    void navigator.clipboard?.writeText('brew upgrade callosum')
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+  const triggerRestart = async () => {
+    setRestartError(undefined)
+    const err = await store.restartHost()
+    if (err) setRestartError(err)
   }
 
   return (
@@ -98,14 +113,109 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
         </SidebarGroup>}
       </SidebarContent>
 
-      <SidebarFooter className="p-3">
+      <SidebarFooter className="gap-2 p-3">
+        {showUpdateCard && info && (
+          <div className="rounded-xl border border-border/70 bg-card/80 p-2.5 text-xs shadow-xs">
+            {info.updatePending ? (
+              <div className="space-y-2">
+                <div className="flex items-start gap-2">
+                  <RefreshIcon className={cn('mt-0.5 size-3.5 shrink-0 text-amber-500', store.restarting && 'animate-spin')} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-foreground">{store.restarting ? 'Restarting host…' : 'Update ready'}</div>
+                    <div className="mt-0.5 text-muted-foreground">
+                      {restartError ?? 'Host will restart when idle.'}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={store.restarting}
+                  onClick={() => void triggerRestart()}
+                  className="h-7 w-full rounded-lg text-xs"
+                >
+                  {store.restarting ? 'Restarting…' : 'Restart now'}
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                  <span className="truncate font-medium tabular-nums text-foreground">v{info.latestVersion} available</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss update notice"
+                    onClick={() => setDismissed(info.latestVersion)}
+                    className="ml-auto -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={copyUpgrade}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg bg-muted/70 px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    title="Copy upgrade command"
+                  >
+                    <span className="truncate">brew upgrade callosum</span>
+                    {copied ? <CheckIcon className="size-3 shrink-0 text-emerald-500" /> : <CopyIcon className="size-3 shrink-0" />}
+                  </button>
+                  {info.releaseUrl && (
+                    <a
+                      href={info.releaseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="View release notes"
+                      className="flex shrink-0 items-center justify-center rounded-lg border border-border/70 p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <ArrowUpRightIcon className="size-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton className="h-9 gap-3" />}>
-            <span className={cn('mx-1 size-2 rounded-full', store.online ? 'bg-emerald-500' : 'border-2 border-muted-foreground')} />
-            {store.host}
+          <DropdownMenuTrigger render={<SidebarMenuButton className="h-9 gap-2.5" />}>
+            <span className={cn('mx-1 size-2 shrink-0 rounded-full', store.online ? 'bg-emerald-500' : 'border-2 border-muted-foreground')} />
+            <span className="truncate">{store.host}</span>
+            {info?.version && <span className="text-xs tabular-nums text-muted-foreground/80">v{info.version}</span>}
+            {!showUpdateCard && (info?.updateAvailable || info?.updatePending) && (
+              <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-label="Update available" />
+            )}
             <span className="ml-auto text-xs text-muted-foreground">{store.online ? 'Connected' : 'Offline'}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-56">
+            {info?.version && (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="flex items-center justify-between gap-2 font-normal">
+                    <span className="tabular-nums">Version v{info.version}</span>
+                    {info.updatePending ? (
+                      <span className="text-[11px] font-medium text-amber-500">Restart pending</span>
+                    ) : info.updateAvailable && info.latestVersion ? (
+                      <span className="text-[11px] font-medium tabular-nums text-amber-500">v{info.latestVersion} available</span>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground/70">Up to date</span>
+                    )}
+                  </DropdownMenuLabel>
+                  {info.updateAvailable && info.releaseUrl && (
+                    <DropdownMenuItem render={<a href={info.releaseUrl} target="_blank" rel="noreferrer" />}>
+                      View release notes
+                      <ArrowUpRightIcon className="ml-auto size-3.5 text-muted-foreground" />
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem disabled={store.restarting} onClick={() => void triggerRestart()}>
+                    <RefreshIcon className={cn('size-3.5 text-muted-foreground', store.restarting && 'animate-spin')} />
+                    {store.restarting ? 'Restarting host…' : 'Restart host'}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {(store.sample || !store.online) && <DropdownMenuItem onClick={store.toggleHost}>{store.online ? 'Preview offline state' : 'Reconnect'}</DropdownMenuItem>}
             <DropdownMenuItem onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Use light theme' : 'Use dark theme'}</DropdownMenuItem>
           </DropdownMenuContent>

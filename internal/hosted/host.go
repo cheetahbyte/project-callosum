@@ -21,6 +21,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/jobs"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/project-callosum/internal/update"
 )
 
 // RunFunc performs one run. It follows inference.Run's contract: ctx may have a
@@ -44,6 +45,8 @@ type Options struct {
 	// DataDir is Runtime's data directory, where the screenshots of its runs
 	// are read. Without it they cannot be read through the host.
 	DataDir                    string
+	UpdateChecker              *update.Checker
+	OnRestart                  func()
 	MaxActive                  int
 	RetainEvents               int
 	RetainBytes                int

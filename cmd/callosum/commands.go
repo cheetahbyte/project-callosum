@@ -41,6 +41,7 @@ func commands() []cliCommand {
 		{"Other", "models", nil, modelsCommand},
 		{"Other", "usage", nil, usageCommand},
 		{"Other", "read", &readCLI{}, nil},
+		{"Other", "version", nil, versionCommand},
 		{"Other", "completion", nil, completionCommand},
 	}
 }

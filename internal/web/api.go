@@ -47,7 +47,7 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, conversationPath):
 		a.conversation(ctx, w, strings.TrimPrefix(r.URL.Path, conversationPath))
 	case r.URL.Path == "/api/info":
-		writeJSON(w, http.StatusOK, a.info)
+		writeJSON(w, http.StatusOK, a.liveInfo(ctx))
 	case r.URL.Path == "/api/threads":
 		v, err := a.source.ProjectThreads(ctx)
 		writeResult(w, v, err)
@@ -79,6 +79,42 @@ func writeResult(w http.ResponseWriter, body any, err error) {
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+func (a adapter) liveInfo(ctx context.Context) Info {
+	info := a.info
+	if a.updates != nil {
+		st := a.updates.Cached()
+		info.Version = st.Version
+		info.Revision = st.Revision
+		info.LatestVersion = st.LatestVersion
+		info.ReleaseURL = st.ReleaseURL
+		info.UpdateAvailable = st.UpdateAvailable
+	}
+	if hr, ok := a.source.(interface {
+		Host(context.Context) (wire.HostInfo, error)
+	}); ok {
+		if h, err := hr.Host(ctx); err == nil {
+			info.UpdatePending = h.UpdatePending
+			if !info.UpdateAvailable && h.UpdateAvailable {
+				info.UpdateAvailable = h.UpdateAvailable
+				info.LatestVersion = h.LatestVersion
+				info.ReleaseURL = h.ReleaseURL
+			}
+		}
+	} else if info.DataDir != "" {
+		for _, h := range client.LocalHosts(ctx, info.DataDir) {
+			if h.UpdatePending {
+				info.UpdatePending = true
+			}
+			if !info.UpdateAvailable && h.UpdateAvailable {
+				info.UpdateAvailable = h.UpdateAvailable
+				info.LatestVersion = h.LatestVersion
+				info.ReleaseURL = h.ReleaseURL
+			}
+		}
+	}
+	return info
 }
 
 func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {

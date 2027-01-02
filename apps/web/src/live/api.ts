@@ -89,6 +89,15 @@ export const Models = type({
   },
 })
 
+export const Info = type({
+  version: 'string',
+  'revision?': 'string',
+  'latest_version?': 'string',
+  'release_url?': 'string',
+  'update_available?': 'boolean',
+  'update_pending?': 'boolean',
+})
+
 const Started = type({ run: { run_id: 'string', conversation_id: 'string' } })
 
 const Problem = type({ error: { code: 'string', message: 'string' } })
@@ -123,6 +132,10 @@ export const getThreads = async (signal?: AbortSignal) => read(Threads(await (aw
 export const getThread = async (id: string, signal?: AbortSignal) => read(Thread(await (await get(`/threads/${encodeURIComponent(id)}`, signal)).json()))
 
 export const getQuestions = async (signal?: AbortSignal) => read(Questions(await (await get('/questions', signal)).json()))
+
+export const getInfo = async (signal?: AbortSignal) => read(Info(await (await get('/info', signal)).json()))
+
+export const restartHost = async () => (await call('/restart', { method: 'POST' })).json()
 
 export const getAssistants = async (signal?: AbortSignal) => read(Assistants(await (await get('/assistants', signal)).json()))
 

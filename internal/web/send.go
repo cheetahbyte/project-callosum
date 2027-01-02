@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -27,6 +28,9 @@ func (a adapter) send(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/api/start":
 		a.startConversation(ctx, w, r)
+		return
+	case "/api/restart":
+		a.restart(ctx, w)
 		return
 	}
 	if id, ok := between(r.URL.Path, "/api/assistants/", "/chat"); ok {
@@ -54,6 +58,36 @@ func between(path, prefix, suffix string) (string, bool) {
 		return "", false
 	}
 	return strings.CutSuffix(rest, suffix)
+}
+
+func (a adapter) restart(ctx context.Context, w http.ResponseWriter) {
+	if r, ok := a.source.(interface{ Restart(context.Context) error }); ok {
+		if err := r.Restart(ctx); err != nil {
+			upstreamError(w, err, false)
+			return
+		}
+	} else if a.info.DataDir != "" {
+		for _, h := range client.LocalHosts(ctx, a.info.DataDir) {
+			sock, err := client.SocketPath(a.info.DataDir, h.Workspace)
+			if err != nil {
+				continue
+			}
+			c := client.New(sock)
+			err = c.Restart(ctx)
+			c.CloseIdleConnections()
+			if err != nil && !errors.Is(err, client.ErrUnavailable) {
+				upstreamError(w, err, false)
+				return
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"restarting": true})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	if a.onRestart != nil {
+		go a.onRestart()
+	}
 }
 
 func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter, r *http.Request) {

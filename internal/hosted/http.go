@@ -35,6 +35,7 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("POST /v1/local-chats", h.handleLocalChat)
 	mux.HandleFunc("GET /v1/local-chats/{run}/commands", h.handleCommands)
 	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
+	mux.HandleFunc("POST /v1/restart", h.handleRestart)
 	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {
 			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "provider usage needs a durable host")
@@ -69,6 +70,20 @@ func (h *Host) mux() *http.ServeMux {
 		h.writeError(w, http.StatusNotFound, wire.CodeInvalidRequest, "no such endpoint")
 	})
 	return mux
+}
+
+func (h *Host) handleRestart(w http.ResponseWriter, _ *http.Request) {
+	if !h.RequestRestart() {
+		h.writeError(w, http.StatusConflict, wire.CodeBusy, "the host has active work; wait for it to finish before restarting")
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]bool{"restarting": true})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	if h.opts.OnRestart != nil {
+		go h.opts.OnRestart()
+	}
 }
 
 func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {

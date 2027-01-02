@@ -4,6 +4,15 @@ import { accountModel, assistants, type Block, type Chat, type ModelCatalog, typ
 
 type Stream = { words: string[]; next: number; timer: number }
 
+export type HostVersionInfo = {
+  version: string
+  revision?: string
+  latestVersion?: string
+  releaseUrl?: string
+  updateAvailable: boolean
+  updatePending: boolean
+}
+
 export function useMock() {
   const [chats, setChats] = useState(initialChats)
   const [projects, setProjects] = useState(initialProjects)
@@ -199,5 +208,20 @@ export function useMock() {
   const setDraft = useCallback((id: string, text: string) => setDrafts(all => ({ ...all, [id]: text })), [])
 
   const catalog: ModelCatalog = { models, defaultModel: { model: accountModel } }
-  return { host: 'MiniPC', sample: true, stopping: false, busy: false, notice: undefined as string | undefined, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, catalog, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
+  const preview = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('update') : null
+  const [mockInfo, setMockInfo] = useState<HostVersionInfo>(() => preview === 'pending'
+    ? { version: '0.3.1', updateAvailable: false, updatePending: true }
+    : preview === 'available'
+      ? { version: '0.3.1', latestVersion: '0.4.0', releaseUrl: 'https://github.com/cheetahbyte/project-callosum/releases/tag/v0.4.0', updateAvailable: true, updatePending: false }
+      : { version: '0.3.1', updateAvailable: false, updatePending: false })
+  const [restarting, setRestarting] = useState(false)
+  const restartHost = useCallback(async (): Promise<string | undefined> => {
+    setRestarting(true)
+    await new Promise(resolve => setTimeout(resolve, 800))
+    setMockInfo(cur => ({ version: cur.updatePending ? '0.4.0' : cur.version, updateAvailable: false, updatePending: false }))
+    setRestarting(false)
+    return undefined
+  }, [])
+
+  return { host: 'MiniPC', info: mockInfo as HostVersionInfo | undefined, restarting, restartHost, sample: true, stopping: false, busy: false, notice: undefined as string | undefined, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, catalog, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
 }

@@ -139,6 +139,9 @@ func openTerminalSession(t *tui.Terminal, keys <-chan tui.Key, sigs <-chan os.Si
 				return nil, a.switchFailed(r.err)
 			}
 			a.client, a.state, a.commands = r.client, r.hello.State, r.hello.Commands
+			if v := r.hello.State.HostVersion; v != "" {
+				a.buildLabel = "v" + v
+			}
 			limitClientProcs()
 			a.endSession = cancel
 			text, cur := a.editor.Text(), a.editor.Cursor()

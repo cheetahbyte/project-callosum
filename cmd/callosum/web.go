@@ -17,6 +17,7 @@ import (
 	"time"
 
 	sdk "github.com/cheetahbyte/project-callosum/client"
+	"github.com/cheetahbyte/project-callosum/internal/update"
 	"github.com/cheetahbyte/project-callosum/internal/web"
 )
 
@@ -49,7 +50,9 @@ func webCommand(args []string, out, errOut io.Writer) int {
 		if page == "" {
 			page = webPage(home)
 		}
-		err = serveWeb(ctx, web.Options{Address: cli.Serve.Listen, DataDir: home, Page: page, Launch: launchHost(home)}, out)
+		checker := update.New(update.Options{DataDir: home})
+		defer checker.Close()
+		err = serveWeb(ctx, web.Options{Address: cli.Serve.Listen, DataDir: home, Page: page, Launch: launchHost(home), UpdateChecker: checker}, out)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
