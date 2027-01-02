@@ -161,12 +161,13 @@ func (c *agentCommands) view(ctx context.Context, j jobs.Job) (string, error) {
 func (c *agentCommands) tail(ctx context.Context, j jobs.Job, limit int64) (string, error) {
 	var b bytes.Buffer
 	_, err := c.m.Output(ctx, c.workspace, j.ID, max(0, j.OutputBytes-limit), &b)
-	return strings.Map(func(r rune) rune {
+	out := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r
-	}, strings.ToValidUTF8(b.String(), "\uFFFD")), err
+	}, strings.ToValidUTF8(b.String(), "\uFFFD"))
+	return c.ws.RedactShellOutput(ctx, out), err
 }
 
 func encodeCommand(v any) (string, error) {

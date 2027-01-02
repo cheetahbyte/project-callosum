@@ -577,10 +577,15 @@ func TestCloseStopsOwnedJobs(t *testing.T) {
 
 func TestCommandDoesNotInheritTheModelCredential(t *testing.T) {
 	t.Setenv("SOMA_TOKEN", "fixture-secret")
+	t.Setenv("CALLOSUM_CANARY", "internal-secret")
 	t.Setenv("JOBS_FIXTURE_VARIABLE", "1")
 	f := newFixture(t)
 	m := f.client()
-	for name, want := range map[string]string{"SOMA_TOKEN": "unset\n", "JOBS_FIXTURE_VARIABLE": "set\n"} {
+	for name, want := range map[string]string{
+		"SOMA_TOKEN":            "unset\n",
+		"CALLOSUM_CANARY":       "unset\n",
+		"JOBS_FIXTURE_VARIABLE": "set\n",
+	} {
 		h := start(t, m, jobs.Request{Workspace: f.dir, Command: helperCommand("env", name)})
 		settled(t, h)
 		if out, _ := output(t, m, f.dir, h.ID, 0); out != want {

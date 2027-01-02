@@ -105,7 +105,7 @@ func TestEndpointAndUpstreamComeFromEnvironmentOrUserFileOnly(t *testing.T) {
 }
 
 func TestProjectFileCannotSetTargetCredentialsOrAuthority(t *testing.T) {
-	for _, key := range []string{"endpoint", "upstream", "token", "allow-write", "allow_native", "access", "timeout"} {
+	for _, key := range []string{"endpoint", "upstream", "token", "shell_pass_env", "allow-write", "allow_native", "access", "timeout"} {
 		t.Run(key, func(t *testing.T) {
 			l := newLayout(t)
 			l.project(t, "model = \"m\"\n"+key+" = \"private-value\"\n")
@@ -127,6 +127,35 @@ func TestUserFileNeverSuppliesTheToken(t *testing.T) {
 	_, err := config.Load(l.input(nil))
 	if err == nil || !strings.Contains(err.Error(), "SOMA_TOKEN") || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestUserFileShellPassEnvValidation(t *testing.T) {
+	l := newLayout(t)
+	l.user(t, "shell_pass_env = [\"GH_TOKEN\", \"DEEPSEEK_API_KEY\", \"GH_TOKEN\"]\n")
+	got, err := config.Load(l.input(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ShellPassEnv) != 2 || got.ShellPassEnv[0] != "GH_TOKEN" || got.ShellPassEnv[1] != "DEEPSEEK_API_KEY" {
+		t.Fatalf("ShellPassEnv = %q", got.ShellPassEnv)
+	}
+
+	for _, tc := range []struct{ name, content, want string }{
+		{"not a list", "shell_pass_env = \"GH_TOKEN\"\n", "must be a list"},
+		{"non-string entry", "shell_pass_env = [1]\n", "valid environment variable names"},
+		{"empty entry", "shell_pass_env = [\"\"]\n", "valid environment variable names"},
+		{"equals sign", "shell_pass_env = [\"A=B\"]\n", "valid environment variable names"},
+		{"soma token", "shell_pass_env = [\"SOMA_TOKEN\"]\n", "protected runtime variables"},
+		{"callosum var", "shell_pass_env = [\"CALLOSUM_HOME\"]\n", "protected runtime variables"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLayout(t)
+			l.user(t, tc.content)
+			if _, err := config.Load(l.input(nil)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 

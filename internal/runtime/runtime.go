@@ -197,12 +197,15 @@ func (rt *Runtime) canonicalWorkspace() (string, error) {
 	return abs, nil
 }
 
-func (rt *Runtime) openWorkspace() (*localtools.Workspace, error) {
+func (rt *Runtime) openWorkspace(passEnv []string, secrets ...string) (*localtools.Workspace, error) {
 	if !filepath.IsAbs(rt.opt.Workspace) {
 		return nil, ErrWorkspace
 	}
 	ws, err := localtools.OpenRuntime(rt.opt.Workspace, localtools.ShellProtection{
-		DataDir: rt.opt.DataDir, ControlSocket: rt.opt.ControlSocket,
+		DataDir:       rt.opt.DataDir,
+		ControlSocket: rt.opt.ControlSocket,
+		PassEnv:       passEnv,
+		RedactSecrets: secrets,
 	})
 	switch {
 	case errors.Is(err, localtools.ErrBusy):
@@ -419,7 +422,7 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 		return inference.Result{}, err
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, Progress: e}) }
-	workspace, err := rt.openWorkspace()
+	workspace, err := rt.openWorkspace(eff.ShellPassEnv, cfg.Token)
 	if err != nil {
 		return inference.Result{}, err
 	}

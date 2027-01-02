@@ -151,6 +151,44 @@ func TestShellFindsToolsFromTheLoginShell(t *testing.T) {
 	}
 }
 
+func TestShellWithholdsCredentialsRedactsKnownSecretsAndAllowsPassEnv(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-withheld-secret-9999")
+	t.Setenv("GH_TOKEN", "ghp-opted-in-token-1234")
+	t.Setenv("SHORT_KEY", "1234")
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
+
+	ws, err := localtools.OpenRuntime(t.TempDir(), localtools.ShellProtection{
+		PassEnv:       []string{"GH_TOKEN", "SOMA_TOKEN"},
+		RedactSecrets: []string{"runtime-soma-token-7777"},
+	})
+	if err != nil {
+		t.Fatalf("OpenRuntime: %v", err)
+	}
+	closeOnCleanup(t, ws)
+
+	r := shell(t, ws, map[string]any{
+		"command": `env; printf 'leaked=%s soma=%s short=%s\n' 'sk-withheld-secret-9999' 'runtime-soma-token-7777' '1234'; printf 'err=%s\n' 'sk-withheld-secret-9999' >&2`,
+	})
+	wantExit(t, r, 0)
+	for _, want := range []string{
+		"GH_TOKEN=ghp-opted-in-token-1234\n",
+		"SSH_AUTH_SOCK=/tmp/agent.sock\n",
+		"leaked=[redacted] soma=[redacted] short=1234\n",
+	} {
+		if !strings.Contains(r.Stdout, want) {
+			t.Errorf("missing %q in stdout:\n%s", want, r.Stdout)
+		}
+	}
+	for _, leaked := range []string{"OPENAI_API_KEY", "sk-withheld-secret-9999", "runtime-soma-token-7777"} {
+		if strings.Contains(r.Stdout, leaked) || strings.Contains(r.Stderr, leaked) {
+			t.Errorf("%q leaked in output (stdout=%q stderr=%q)", leaked, r.Stdout, r.Stderr)
+		}
+	}
+	if !strings.Contains(r.Stderr, "err=[redacted]\n") {
+		t.Errorf("stderr = %q, want redacted value", r.Stderr)
+	}
+}
+
 func TestShellStdinIsClosed(t *testing.T) {
 	ws := openN(t, t.TempDir())
 	r := shell(t, ws, map[string]any{"command": "cat; echo done", "timeout_seconds": 5})

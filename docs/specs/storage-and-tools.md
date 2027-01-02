@@ -63,7 +63,7 @@ Covers durable SQLite storage, conversations, connected work history, continuati
 - **Filesystem (workspace-contained via `os.Root`, relative paths only):**
   - `list`, `read` (paged UTF-8), `find` (glob/substring), `grep` (RE2). `find`/`grep` run in-process, skip VCS/dependency dirs, binary files, and files > 4 MiB, and stop at 10 s / 50,000 entries / 64 MiB (`incomplete`).
   - `write` (create or revision-checked replace) and `edit` (exact unique replacement with observed revision). Refuse stale revisions or ambiguous edits.
-- **Shell (`shell(command, cwd?, timeout_seconds?)`):** foreground command as the OS user with closed stdin, login-shell environment overridden by process env (minus `SOMA_TOKEN` and `CALLOSUM_*`), guarded process group reaped on timeout/cancellation/owner death. **Not an OS sandbox.**
+- **Shell (`shell(command, cwd?, timeout_seconds?)`):** foreground command as the OS user with closed stdin, login-shell environment overridden by process env (minus `SOMA_TOKEN`, `CALLOSUM_*`, and credential-named variables such as `*_TOKEN*`, `*_SECRET*`, `*_KEY`, `*_PASSWORD*`, `*_AUTH*` except `SSH_AUTH_SOCK`, unless opted in via user-config `shell_pass_env`), guarded process group reaped on timeout/cancellation/owner death. Exact occurrences of `SOMA_TOKEN` and withheld credential values (≥ 8 bytes) are replaced with `[redacted]` before returning output to the model or saving ([ADR 0029](../adr/0029-agent-shell-environment.md)). **Not an OS sandbox.**
 - **Workspace writer lock.** At most one Callosum writer (agent run or background job) per canonical workspace at a time (`ErrWorkspaceBusy`). Delegated children share their root's handle; side questions, follow-ups, and steering take no slot.
 
 ### Code Mode (`code(script)`)

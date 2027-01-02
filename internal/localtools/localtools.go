@@ -102,11 +102,13 @@ type Workspace struct {
 	lock *os.File      // lifetime writer slot; nil on an edit-only Workspace
 	mu   chan struct{} // serializes mutations sharing a lifetime writer slot
 
-	dir       string
-	shellExec string
-	shellArgs []string
-	stop      context.Context
-	cancel    context.CancelFunc
+	dir          string
+	shellExec    string
+	shellArgs    []string
+	shellPassEnv []string
+	shellSecrets []string
+	stop         context.Context
+	cancel       context.CancelFunc
 }
 
 func Open(path string) (*Workspace, error) {

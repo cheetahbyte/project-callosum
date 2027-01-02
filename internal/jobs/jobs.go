@@ -404,7 +404,7 @@ func (m *Manager) busy(ctx context.Context, workspace string) error {
 func jobEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "SOMA_TOKEN=") {
+		if !strings.HasPrefix(kv, "SOMA_TOKEN=") && !strings.HasPrefix(kv, "CALLOSUM_") {
 			env = append(env, kv)
 		}
 	}

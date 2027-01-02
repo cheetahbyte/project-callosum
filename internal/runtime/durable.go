@@ -51,7 +51,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	d.MaxContextBytes = cmp.Or(d.MaxContextBytes, cfg.ContextBytes())
 	d.effort, d.contextWindow = cfg.Effort, cfg.ContextWindow
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	ws, err := rt.openTurnWorkspace(ctx, store, binding, &d)
+	ws, err := rt.openTurnWorkspace(ctx, store, binding, &d, kept.ShellPassEnv, cfg.Token)
 	if err != nil {
 		return inference.Result{}, err
 	}
@@ -142,15 +142,15 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	return result, runErr
 }
 
-func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, binding history.Binding, d *admission) (*localtools.Workspace, error) {
+func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, binding history.Binding, d *admission, passEnv []string, secrets ...string) (*localtools.Workspace, error) {
 	if !d.workspaceTools() {
 		return nil, nil
 	}
-	ws, err := rt.openWorkspace()
+	ws, err := rt.openWorkspace(passEnv, secrets...)
 	if errors.Is(err, ErrWorkspaceBusy) {
 		if release, holdErr := store.HoldCheckout(ctx, binding.Workspace); holdErr == nil {
 			release()
-			ws, err = rt.openWorkspace()
+			ws, err = rt.openWorkspace(passEnv, secrets...)
 		}
 	}
 	d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
