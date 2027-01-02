@@ -37,6 +37,8 @@ const (
 type ShellProtection struct {
 	DataDir       string
 	ControlSocket string
+	PassEnv       []string
+	RedactSecrets []string
 }
 
 func OpenNative(path string) (*Workspace, error) {
@@ -68,6 +70,8 @@ func openShellWorkspace(path string, open func(string) (*Workspace, error), prot
 		return nil, err
 	}
 	w.dir, w.shellExec, w.shellArgs = abs, launcher, args
+	w.shellPassEnv = slices.Clone(protection.PassEnv)
+	w.shellSecrets = slices.Clone(protection.RedactSecrets)
 	w.stop, w.cancel = context.WithCancel(context.Background())
 	return w, nil
 }
@@ -91,7 +95,12 @@ func (w *Workspace) Background(ctx context.Context, command, cwd string) (argv [
 	}
 	closeReadOnly(f)
 	argv = append([]string{w.shellExec}, append(slices.Clone(w.shellArgs), "-c", command)...)
-	return argv, filepath.Join(w.dir, filepath.Clean(cwd)), loginshell.Default.AgentEnvironment(ctx), nil
+	return argv, filepath.Join(w.dir, filepath.Clean(cwd)), loginshell.Default.AgentEnvironmentWith(ctx, w.shellPassEnv).Env, nil
+}
+
+func (w *Workspace) RedactShellOutput(ctx context.Context, s string) string {
+	envRes := loginshell.Default.AgentEnvironmentWith(ctx, w.shellPassEnv)
+	return loginshell.RedactValues(s, slices.Concat(w.shellSecrets, envRes.Secrets))
 }
 
 type shellResult struct {
@@ -150,14 +159,14 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 }
 
 func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
-	env := loginshell.Default.AgentEnvironment(ctx)
+	envRes := loginshell.Default.AgentEnvironmentWith(ctx, w.shellPassEnv)
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
 	args := append(slices.Clone(w.shellArgs), "-c", command)
 	cmd := exec.CommandContext(tctx, w.shellExec, args...) //nolint:gosec // G204: intentional execution via the trusted workspace launcher
 	cmd.Dir = dir
-	cmd.Env = env
+	cmd.Env = envRes.Env
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if live := activity.OutputOf(ctx); live != nil {
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, live.Stdout()), io.MultiWriter(&stderr, live.Stderr())
@@ -188,6 +197,9 @@ func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout t
 	var cut1, cut2 bool
 	res.Stdout, cut1 = stdout.text()
 	res.Stderr, cut2 = stderr.text()
+	secrets := slices.Concat(w.shellSecrets, envRes.Secrets)
+	res.Stdout = loginshell.RedactValues(res.Stdout, secrets)
+	res.Stderr = loginshell.RedactValues(res.Stderr, secrets)
 	res.Truncated = cut1 || cut2
 	return res
 }

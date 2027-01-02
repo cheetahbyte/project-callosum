@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/loginshell"
 )
 
 type Source string
@@ -68,6 +69,7 @@ type Effective struct {
 	Model         Setting
 	Effort        Setting
 	TokenSet      bool
+	ShellPassEnv  []string
 }
 
 type Input struct {
@@ -98,11 +100,11 @@ func (e *FileError) Error() string { return fmt.Sprintf("configuration file %s: 
 
 func Load(in Input) (Effective, error) {
 	eff := Effective{Workspace: in.Workspace, User: File{Status: StatusUnavailable}}
-	var user, project map[string]string
+	var user, project fileValues
 	var err error
 	if in.Home != "" {
 		eff.User.Path = filepath.Join(in.Home, "config.toml")
-		if user, eff.User.Status, err = readFile(eff.User.Path, userKeys, "a user file can set endpoint, upstream, model and effort"); err != nil {
+		if user, eff.User.Status, err = readFile(eff.User.Path, userKeys, "a user file can set endpoint, upstream, model, effort and shell_pass_env"); err != nil {
 			return eff, err
 		}
 	}
@@ -136,21 +138,22 @@ func Load(in Input) (Effective, error) {
 	if in.Connection != nil && in.Endpoint == "" && !in.TokenSet {
 		conn = *in.Connection
 	}
-	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{conn.Endpoint, SourceConnection}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
-	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{conn.Upstream, SourceConnection}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser},
+	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{conn.Endpoint, SourceConnection}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user.strings["endpoint"], SourceUser})
+	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{conn.Upstream, SourceConnection}, Setting{env(EnvUpstream), SourceEnv}, Setting{user.strings["upstream"], SourceUser},
 		Setting{conn.Account.Upstream, SourceAccount})
 	account := conn.Account
 	if eff.Upstream.Value != account.Upstream {
 		account.Model = ""
 	}
 	eff.Model = first(Setting{}, Setting{in.Model, SourceRequest}, Setting{conn.Model, SourceConnection}, Setting{env(EnvModel), SourceEnv},
-		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser}, Setting{account.Model, SourceAccount})
+		Setting{project.strings["model"], SourceProject}, Setting{user.strings["model"], SourceUser}, Setting{account.Model, SourceAccount})
 	if conn.Account.Upstream != "" && (eff.Upstream.Value != conn.Account.Upstream || eff.Model.Value != conn.Account.Model) {
 		account.Effort = ""
 	}
 	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceRequest}, Setting{conn.Effort, SourceConnection}, Setting{env(EnvEffort), SourceEnv},
-		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser}, Setting{account.Effort, SourceAccount})
+		Setting{project.strings["effort"], SourceProject}, Setting{user.strings["effort"], SourceUser}, Setting{account.Effort, SourceAccount})
 	eff.TokenSet = in.TokenSet || conn.Endpoint != "" || env(EnvToken) != ""
+	eff.ShellPassEnv = user.shellPassEnv
 	return eff, nil
 }
 
@@ -165,23 +168,28 @@ func first(fallback Setting, layers ...Setting) Setting {
 }
 
 var (
-	userKeys    = []string{"endpoint", "upstream", "model", "effort"}
+	userKeys    = []string{"endpoint", "upstream", "model", "effort", "shell_pass_env"}
 	projectKeys = []string{"model", "effort"}
 )
+
+type fileValues struct {
+	strings      map[string]string
+	shellPassEnv []string
+}
 
 func validEffort(v string) bool { return v == EffortDefault || slices.Contains(Efforts, v) }
 
 func effortNames() string { return EffortDefault + ", " + strings.Join(Efforts, ", ") }
 
-func readFile(path string, allowed []string, rule string) (map[string]string, string, error) {
-	refuse := func(reason string) (map[string]string, string, error) {
-		return nil, "", &FileError{Path: path, Reason: reason}
+func readFile(path string, allowed []string, rule string) (fileValues, string, error) {
+	refuse := func(reason string) (fileValues, string, error) {
+		return fileValues{}, "", &FileError{Path: path, Reason: reason}
 	}
 	// A symlink could point the parser, and its error text, at any file.
 	info, err := os.Lstat(path)
 	// Below something that is not a directory there is no file either.
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return nil, StatusAbsent, nil
+		return fileValues{}, StatusAbsent, nil
 	}
 	if err != nil {
 		return refuse("cannot be read")
@@ -205,7 +213,7 @@ func readFile(path string, allowed []string, rule string) (map[string]string, st
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	out := map[string]string{}
+	out := fileValues{strings: map[string]string{}}
 	for _, k := range keys {
 		if !slices.Contains(allowed, k) {
 			if k == "token" {
@@ -213,18 +221,54 @@ func readFile(path string, allowed []string, rule string) (map[string]string, st
 			}
 			return refuse(fmt.Sprintf("unknown setting %q: %s", printable(k), rule))
 		}
-		v, ok := raw[k].(string)
-		switch {
-		case !ok:
-			return refuse(fmt.Sprintf("setting %s must be a string", k))
-		case k == "effort" && !validEffort(v):
-			return refuse("effort must be one of " + effortNames())
-		case strings.TrimSpace(v) == "" || strings.IndexFunc(v, unicode.IsControl) >= 0:
-			return refuse(fmt.Sprintf("setting %s must not be blank or contain control characters", k))
+		if reason := decodeSetting(&out, k, raw[k]); reason != "" {
+			return refuse(reason)
 		}
-		out[k] = v
 	}
 	return out, StatusLoaded, nil
+}
+
+func decodeSetting(out *fileValues, k string, raw any) string {
+	if k == "shell_pass_env" {
+		names, reason := parseShellPassEnv(raw)
+		if reason != "" {
+			return reason
+		}
+		out.shellPassEnv = names
+		return ""
+	}
+	v, ok := raw.(string)
+	switch {
+	case !ok:
+		return fmt.Sprintf("setting %s must be a string", k)
+	case k == "effort" && !validEffort(v):
+		return "effort must be one of " + effortNames()
+	case strings.TrimSpace(v) == "" || strings.IndexFunc(v, unicode.IsControl) >= 0:
+		return fmt.Sprintf("setting %s must not be blank or contain control characters", k)
+	}
+	out.strings[k] = v
+	return ""
+}
+
+func parseShellPassEnv(v any) ([]string, string) {
+	items, ok := v.([]any)
+	if !ok {
+		return nil, "setting shell_pass_env must be a list of environment variable names"
+	}
+	var out []string
+	for _, item := range items {
+		name, ok := item.(string)
+		if !ok || name == "" || strings.ContainsAny(name, "= \t\r\n") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return nil, "setting shell_pass_env must contain valid environment variable names"
+		}
+		if loginshell.AlwaysWithheld(name) {
+			return nil, "setting shell_pass_env cannot pass protected runtime variables"
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out, ""
 }
 
 func printable(key string) string {

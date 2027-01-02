@@ -92,7 +92,7 @@ Resolved independently per key, highest first:
 2. **Soma connection** (`$CALLOSUM_HOME/soma.json`, supplies endpoint + token together and chosen upstream/model/effort)
 3. **Environment** (`SOMA_URL`, `SOMA_UPSTREAM`, `SOMA_MODEL`, `CALLOSUM_EFFORT`, `SOMA_TOKEN`)
 4. **Project file** (`.callosum/config.toml` in workspace root — **allow-listed to `model` and `effort` only**)
-5. **User file** (`$CALLOSUM_HOME/config.toml` — `endpoint`, `upstream`, `model`, `effort`)
+5. **User file** (`$CALLOSUM_HOME/config.toml` — `endpoint`, `upstream`, `model`, `effort`, `shell_pass_env`)
 6. **Soma account preferences** (`GET /v1/preferences`, cached in `soma-account.json`, 3 s wait)
 7. **Built-in default** (`effort = default`; endpoint/upstream/model/token required)
 
@@ -127,7 +127,7 @@ Resolved independently per key, highest first:
 
 ### Background Jobs
 
-- **Embeddable manager (`internal/jobs`).** Deterministic commands (no shell expansion, closed stdin, owner env minus `SOMA_TOKEN`) supervised by a living owner (`Close` or owner death kills the guarded process group).
+- **Embeddable manager (`internal/jobs`).** Deterministic commands (no shell expansion, closed stdin, owner env minus `SOMA_TOKEN` and `CALLOSUM_*`) supervised by a living owner (`Close` or owner death kills the guarded process group).
 - **Writer coordination.** Holds the workspace writer slot from acceptance to settlement—mutually exclusive with agent runs and other jobs in the same workspace.
 - **Storage & output.** Metadata in SQLite (`0008_jobs.sql`); combined stdout/stderr in plaintext under `DATA/jobs/ID` capped to 768 KiB (first + two latest 256 KiB segments). Owner death leaves state `unknown` with no exit code.
 - **Host-owned jobs.** On a durable host's private Unix socket: `POST /v1/jobs` (with idempotent request ID committed with acceptance), `GET /v1/jobs` (newest first, optional `detail=true`), `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/output`, and `POST /v1/jobs/{id}/stop`. Jobs outlive client connections; local socket only.
@@ -135,7 +135,7 @@ Resolved independently per key, highest first:
 ### Agent Background Commands *(Proposed, implemented)*
 
 - Opt-in (`background`) for ordinary local starts/queued messages (not read-only, subagents, assistants, or paired clients). Offers `start_command`, `command_output`, and `stop_command` (max 8 per host, 30 m default / 24 h max timeout).
-- Takes no writer slot and outlives its run/cancellation. Uses the shell tool's launcher/environment.
+- Takes no writer slot and outlives its run/cancellation. Uses the shell tool's launcher, environment policy, and exact-value secret redaction on returned/notified output.
 - **Completion notification:** on exit or timeout (not explicit stop), delivers the last 4 KiB of output to the conversation—either into the live run's next model request or queued as the next turn if the last turn completed (marked `notification`, distinct from user steering).
 
 ### External Triggers
