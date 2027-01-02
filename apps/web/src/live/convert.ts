@@ -96,6 +96,7 @@ export function toBlocks(turns: Turn[], run?: Run): Block[] {
       blocks.push({
         id: id('work'),
         type: 'work',
+        current: index === turns.length - 1 && outcome === 'unfinished',
         label: turn.elapsed_ms ? `Worked for ${duration(turn.elapsed_ms)}` : 'Work so far',
         steps: turn.activity_summary.map(item => [
           `${tools[item.tool] ?? item.tool.replaceAll('_', ' ')} × ${item.count}`,

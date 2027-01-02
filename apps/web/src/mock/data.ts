@@ -2,7 +2,7 @@ type Content =
   | { type: 'time'; label: string }
   | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean; files?: string[] }
   | { type: 'notice'; label: string; text: string }
-  | { type: 'work'; label: string; steps: string[] }
+  | { type: 'work'; current?: boolean; busy?: boolean; label: string; steps: string[] }
   | { type: 'diff'; patch: string }
   | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }
   | { type: 'session'; chatId: string }
@@ -183,6 +183,7 @@ const samples: Sample[] = [
       { type: 'time', label: 'Today 08:08' },
       { type: 'text', from: 'you', text: 'Are the release notes ready to publish?' },
       { type: 'text', from: 'assistant', text: "Almost. I'm checking every entry against the merged changes first." },
+      { type: 'work', current: true, label: 'Release checks', steps: ['Read CHANGELOG.md', 'Compared release notes with merged changes'] },
     ],
   },
   {
