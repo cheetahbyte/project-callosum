@@ -79,7 +79,7 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		prompt.WriteString(projectChatHeader)
 		prompt.WriteString(message)
 		req := Request{
-			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, Skills: opt.chatSkills(), Attachments: opt.Attachments,
+			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, Retain: true, Background: true, ScheduleTitle: opt.ScheduleTitle, Skills: opt.chatSkills(), Attachments: opt.Attachments,
 			NextTurn: b.Work.ConversationID != "", ExpectedRunID: opt.ExpectedRunID,
 			questionRoute:      questionRoute{opt.Questions, "", b.Assistant.Name, b.Project.Name},
 			assistantProfileID: b.Assistant.ID, chatMCPAssistantID: b.Assistant.ID, projectChatStartSession: start.request,

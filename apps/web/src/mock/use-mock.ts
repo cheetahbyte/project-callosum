@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSelected } from '@/lib/selected'
-import { assistants, type Block, type Chat, type ModelChoice, initialChats, pageSize, projects as initialProjects, replies } from './data'
+import { accountModel, assistants, type Block, type Chat, type ModelCatalog, type ModelChoice, initialChats, models, pageSize, projects as initialProjects, replies } from './data'
 
 type Stream = { words: string[]; next: number; timer: number }
 
@@ -198,5 +198,6 @@ export function useMock() {
   const choose = useCallback((id: string, choice: ModelChoice) => setChoices(all => ({ ...all, [id]: choice })), [])
   const setDraft = useCallback((id: string, text: string) => setDrafts(all => ({ ...all, [id]: text })), [])
 
-  return { host: 'MiniPC', sample: true, stopping: false, busy: false, notice: undefined as string | undefined, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
+  const catalog: ModelCatalog = { models, defaultModel: { model: accountModel } }
+  return { host: 'MiniPC', sample: true, stopping: false, busy: false, notice: undefined as string | undefined, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, catalog, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
 }

@@ -76,7 +76,7 @@ func TestAgentRunOffersAndDispatchesWriteAndEdit(t *testing.T) {
 			if err := json.Unmarshal(ts.Schema, &schema); err != nil || schema.Additional == nil || *schema.Additional {
 				t.Fatalf("request %d: %s schema is not strict: %s", i, ts.Name, ts.Schema)
 			}
-			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]", "find": "[pattern]", "grep": "[pattern]", "code": "[script]", "shell": "[command]", "report_feedback": "[problem]"}[ts.Name]
+			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]", "find": "[pattern]", "grep": "[pattern]", "code": "[script]", "shell": "[command]", "report_feedback": "[problem]", "discover_models": "[]"}[ts.Name]
 			if fmt.Sprint(schema.Required) != wantReq {
 				t.Fatalf("request %d: %s required = %v", i, ts.Name, schema.Required)
 			}
@@ -84,7 +84,7 @@ func TestAgentRunOffersAndDispatchesWriteAndEdit(t *testing.T) {
 				t.Fatalf("write schema lacks optional revision: %s", ts.Schema)
 			}
 		}
-		if fmt.Sprint(names) != "[list read find grep code write edit shell report_feedback]" {
+		if fmt.Sprint(names) != "[list read find grep code write edit shell report_feedback discover_models]" {
 			t.Fatalf("request %d tools = %v", i, names)
 		}
 	}

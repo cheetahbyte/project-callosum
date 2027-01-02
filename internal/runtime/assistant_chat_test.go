@@ -117,6 +117,9 @@ func TestAssistantChatPersistsMemoryAndPrivateWorkspace(t *testing.T) {
 	if err != nil || view.ID != accepted.ConversationID || len(view.Turns) != 2 || view.Turns[0].Prompt != "first message" || view.Turns[1].Prompt != "second message" || view.Turns[1].Answer != "reply 2" {
 		t.Fatalf("reopened transcript: %+v, %v", view, err)
 	}
+	if run, err := caller.RunRecord(t.Context(), view.Turns[0].RunID); err != nil || !run.Retained {
+		t.Fatalf("assistant chat run retained = %v, %v", run.Retained, err)
+	}
 	if list, err := caller.ReadConversations(t.Context()); err != nil || len(list.Conversations) != 0 {
 		t.Fatalf("caller workspace conversations: %+v, %v", list, err)
 	}

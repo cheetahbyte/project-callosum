@@ -74,6 +74,13 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, view)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/models":
+		catalog, err := a.source.Models(ctx)
+		if err != nil {
+			upstreamError(w, err, false)
+			return
+		}
+		writeJSON(w, http.StatusOK, catalog)
 	default:
 		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 	}

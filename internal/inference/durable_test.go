@@ -224,7 +224,7 @@ func TestDurableRunSendsPriorTurnsFirst(t *testing.T) {
 	if got := sentMessages(f.bodies[1])[:5]; !slices.Equal(got, want) {
 		t.Fatalf("follow-up starts with %+v", got)
 	}
-	if got := toolNames(f, 0); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}) {
+	if got := toolNames(f, 0); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models"}) {
 		t.Fatalf("agent run offered %v", got)
 	}
 }

@@ -105,7 +105,7 @@ func TestContextWithinItsLimitIsSentUnmaskedWithoutRecall(t *testing.T) {
 	if got := toolResults(req.Messages); !reflect.DeepEqual(got, want) {
 		t.Fatalf("results were changed below the limit: %v", got)
 	}
-	if got := offeredTools(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}) {
+	if got := offeredTools(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models"}) {
 		t.Fatalf("tools = %v", got)
 	}
 	if len(s.starts[0].Masked) != 0 || len(contextEvents(rec)) != 0 {
@@ -140,7 +140,7 @@ func TestPressureMasksOldestLargeResultsInOneBatchAndKeepsEverythingElse(t *test
 		assistantV(textB("second done")),
 		userV("do it"),
 	})
-	if got := offeredTools(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "context_recall"}) {
+	if got := offeredTools(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models", "context_recall"}) {
 		t.Fatalf("tools = %v", got)
 	}
 	wantMasked := []MaskedResult{{Handle: "op-a", Bytes: 3000}, {Handle: "op-b", Bytes: 3000}}
@@ -490,7 +490,7 @@ func TestNewestBatchOverTheLimitIsMaskedAndRecalledWithinIt(t *testing.T) {
 	if last.Role != soma.RoleUser || last.Text() != "[Callosum steering s1 from the user; it revises the objective of this work]\nSTEER: only the first file matters" {
 		t.Fatalf("request 2 does not end with the steering: %+v", last)
 	}
-	if got := offeredTools(second); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "context_recall"}) {
+	if got := offeredTools(second); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models", "context_recall"}) {
 		t.Fatalf("request 2 tools = %v", got)
 	}
 	if got := tree.starts[1]; !slices.Equal(got.Masked, []MaskedResult{{Handle: opOne, Bytes: 12000}}) || !slices.Equal(got.Steering, []string{"s1"}) {

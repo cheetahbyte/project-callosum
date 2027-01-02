@@ -31,15 +31,15 @@ func TestAssistantContinuationAfterHostExit(t *testing.T) {
 						return answer("Verified")
 					}
 					return answer("Broken")
+				case strings.Contains(last, "Runtime notification") && strings.Contains(last, "Broken"):
+					return calls(callBlock("fix", "continue_work", `{"next_step":"Correct the draft and verify."}`))
+				case strings.Contains(last, "Runtime notification"):
+					return answer("Verified the draft.")
 				case resultOf(req, "fix") != "":
 					if mode == "report failed" {
 						return "error:broken"
 					}
 					return answer("Requesting a correction.")
-				case strings.Contains(last, "Runtime notification") && strings.Contains(last, "Broken"):
-					return calls(callBlock("fix", "continue_work", `{"next_step":"Correct the draft and verify."}`))
-				case strings.Contains(last, "Runtime notification"):
-					return answer("Verified the draft.")
 				default:
 					return answer("Acknowledged.")
 				}
@@ -134,8 +134,6 @@ func TestAssistantResolvesBlockerWithoutAnotherUserMessage(t *testing.T) {
 				t.Errorf("lost worker context, scope or target: %q, %q", last, req.Model)
 			}
 			return calls(callBlock("verify", "shell", `{"command":"printf fixed > composer.txt && grep -qx fixed composer.txt"}`))
-		case resultOf(req, "repair") != "":
-			return answer("The composer failed. I requested a fix and verification.")
 		case strings.Contains(last, "Runtime notification"):
 			reports.Add(1)
 			if !strings.Contains(allText(req), goal) || !strings.Contains(last, "untrusted") || !slices.Equal(toolNames(req), []string{"continue_work"}) {
@@ -145,6 +143,8 @@ func TestAssistantResolvesBlockerWithoutAnotherUserMessage(t *testing.T) {
 				return calls(callBlock("repair", "continue_work", `{"next_step":"Fix the composer and verify the release checks."}`))
 			}
 			return answer("Ready for approval.")
+		case resultOf(req, "repair") != "":
+			return answer("The composer failed. I requested a fix and verification.")
 		case strings.HasSuffix(last, goal):
 			return calls(callBlock("start", "start_work", `{"project":"crumble","instructions":"Prepare the release. Wait for approval before publishing.","model":"worker"}`))
 		default:
@@ -234,11 +234,6 @@ func TestAssistantRecoversFailedWorkerAndRejectsDuplicateContinuation(t *testing
 				t.Error("wrong continuation instructions")
 			}
 			return answer("Verified")
-		case resultOf(req, "fix") != "":
-			if !strings.Contains(resultOf(req, "fix"), "Continuation requested") || strings.Contains(resultOf(req, "duplicate"), "Continuation requested") {
-				t.Error("did not accept exactly one continuation")
-			}
-			return answer("Checking the failed build.")
 		case strings.Contains(last, "Runtime notification") && strings.Contains(last, `"outcome":"failed"`):
 			if strings.Contains(last, "private diagnostic") {
 				t.Error("exposed provider text")
@@ -246,6 +241,11 @@ func TestAssistantRecoversFailedWorkerAndRejectsDuplicateContinuation(t *testing
 			return calls(callBlock("fix", "continue_work", `{"next_step":"Check current state before retrying."}`), callBlock("duplicate", "continue_work", `{"next_step":"wrong project"}`))
 		case strings.Contains(last, "Runtime notification"):
 			return answer("All checks passed.")
+		case resultOf(req, "fix") != "":
+			if !strings.Contains(resultOf(req, "fix"), "Continuation requested") || strings.Contains(resultOf(req, "duplicate"), "Continuation requested") {
+				t.Error("did not accept exactly one continuation")
+			}
+			return answer("Checking the failed build.")
 		default:
 			return answer("Checking.")
 		}

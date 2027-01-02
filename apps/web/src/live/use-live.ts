@@ -1,15 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelected } from '@/lib/selected'
-import type { Chat, ModelChoice } from '@/mock/data'
+import { effortNames, type Chat, type Effort, type ModelCatalog, type ModelChoice } from '@/mock/data'
 import type { Store } from '@/store'
-import { getAssistantChat, getAssistants, getQuestions, getThread, getThreads, messagePost, post, readRun, Refused, started, unclear, Unreadable, type Post, type Run } from './api'
+import { getAssistantChat, getAssistants, getModels, getQuestions, getThread, getThreads, messagePost, post, readRun, Refused, started, unclear, Unreadable, type Post, type Run } from './api'
 import { assistantChats, elsewhere, toAssistants, toBlocks, toProjects, toQuestion } from './convert'
 
 const every = 4000
 const nothing = () => {}
 const unconfirmed = "Callosum didn't confirm this. Check the chat first. Sending the same text again won't start it twice."
-const choices: Record<string, ModelChoice> = {}
+const isEffort = (value: string | undefined): value is Effort => !!value && value in effortNames
+const modelFields = (choice?: ModelChoice) => ({
+  ...(choice?.upstream ? { upstream: choice.upstream } : {}),
+  ...(choice?.model ? { model: choice.model } : {}),
+  ...(choice?.effort ? { effort: choice.effort } : {}),
+})
 const retry = (count: number, error: Error) => count < 1 && !(error instanceof Refused || error instanceof Unreadable)
 
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -56,7 +61,9 @@ export function useLive(): Store {
   const assistant = roster.data?.assistants.find(item => item.id === selected || item.chat?.id === selected)
   const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => assistant ? getAssistantChat(assistant.id, signal) : getThread(selected, signal), refetchInterval: every, enabled: !!roster.data && !!selected && selected !== 'new' && !selected.startsWith('new/'), retry })
   const asked = useQuery({ queryKey: ['questions'], queryFn: ({ signal }) => getQuestions(signal), refetchInterval: every, retry })
+  const catalogQuery = useQuery({ queryKey: ['models'], queryFn: ({ signal }) => getModels(signal), staleTime: 60_000, retry })
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [choices, setChoices] = useState<Record<string, ModelChoice>>({})
   const [notice, setNotice] = useState<{ key: string; text: string }>()
   const [busy, setBusy] = useState<string>()
   const [accepted, setAccepted] = useState<string>()
@@ -136,6 +143,22 @@ export function useLive(): Store {
   const stopping = chat?.status === 'running' && stopped === last?.run_id
   const key = fresh ? 'new' : assistant?.id ?? selected
 
+  const catalog = useMemo<ModelCatalog>(() => {
+    const data = catalogQuery.data
+    if (!data) return { models: [] }
+    const def = data.default
+    const defaultEffort = isEffort(def?.effort) ? def.effort : undefined
+    const models = data.models.map(item => {
+      const efforts = item.efforts.filter(isEffort)
+      const isDefault = !!def?.model && item.id === def.model && (!def.upstream || item.upstream === def.upstream)
+      return { upstream: item.upstream, name: item.id, efforts, standard: isDefault && defaultEffort && efforts.includes(defaultEffort) ? defaultEffort : undefined }
+    })
+    return {
+      models,
+      defaultModel: def?.model ? { upstream: def.upstream, model: def.model, effort: defaultEffort } : undefined,
+    }
+  }, [catalogQuery.data])
+
   return {
     chats,
     projects,
@@ -151,10 +174,11 @@ export function useLive(): Store {
     empty: missing && !fresh ? "This chat isn't on this host" : loaded ? undefined : error ? problem ?? "Callosum isn't responding" : 'loading',
     drafts,
     choices,
+    catalog,
     open,
     toggleHost: refresh,
     send: (id, text) => {
-      const request = messagePost({ conversationId: id, assistantId: assistant?.id, runId: last?.run_id, running: chat?.status === 'running' }, text, crypto.randomUUID())
+      const request = messagePost({ conversationId: id, assistantId: assistant?.id, runId: last?.run_id, running: chat?.status === 'running' }, text, crypto.randomUUID(), choices[id])
       if (request) void act(id, text, request.path, request.body, request.path.endsWith('/steer') ? undefined : async reply => setAccepted(started(reply).run_id))
     },
     stop: id => {
@@ -167,7 +191,7 @@ export function useLive(): Store {
     },
     create: (text, projectId, worktree) => {
       if (!projectId) return
-      void act('new', text, '/start', { request_id: crypto.randomUUID(), project_id: projectId, prompt: text, worktree: !!worktree }, async reply => {
+      void act('new', text, '/start', { request_id: crypto.randomUUID(), project_id: projectId, prompt: text, worktree: !!worktree, ...modelFields(choices.new) }, async reply => {
         const run = started(reply)
         setAccepted(run.run_id)
         await client.prefetchQuery({ queryKey: ['thread', run.conversation_id], queryFn: ({ signal }) => getThread(run.conversation_id, signal) })
@@ -175,7 +199,7 @@ export function useLive(): Store {
       })
     },
     setDraft: (id, text) => setDrafts(all => ({ ...all, [id]: text })),
-    choose: nothing,
+    choose: (id, choice) => setChoices(all => ({ ...all, [id]: choice })),
     resume: nothing,
     loadOlder: nothing,
     unqueue: nothing,

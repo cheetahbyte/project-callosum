@@ -104,11 +104,15 @@ export const effortNames = { off: 'Off', minimal: 'Minimal', low: 'Low', medium:
 
 export type Effort = keyof typeof effortNames
 
-export type ModelChoice = { model?: string; effort?: Effort }
+export type ModelOption = { upstream?: string; name: string; efforts: Effort[]; standard?: Effort }
+
+export type ModelChoice = { upstream?: string; model?: string; effort?: Effort }
+
+export type ModelCatalog = { models: ModelOption[]; defaultModel?: { upstream?: string; model?: string; effort?: Effort } }
 
 export const accountModel = 'Opus 5.6'
 
-export const models: { name: string; efforts: Effort[]; standard?: Effort }[] = [
+export const models: ModelOption[] = [
   { name: 'Opus 5.6', efforts: ['off', 'low', 'medium', 'high', 'xhigh'], standard: 'medium' },
   { name: 'Sonnet 5.6', efforts: ['off', 'low', 'medium', 'high'], standard: 'medium' },
   { name: 'Haiku 5.5', efforts: ['off', 'low', 'medium'], standard: 'low' },

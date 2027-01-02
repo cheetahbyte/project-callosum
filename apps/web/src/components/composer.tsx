@@ -4,7 +4,7 @@ import { ModelPicker } from '@/components/model-picker'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
-import type { ModelChoice } from '@/mock/data'
+import type { ModelCatalog, ModelChoice } from '@/mock/data'
 
 type Props = {
   value: string
@@ -17,6 +17,7 @@ type Props = {
   busy?: boolean
   queues?: boolean
   accent?: string
+  catalog: ModelCatalog
   choice: ModelChoice
   onChoose?: (choice: ModelChoice) => void
   autoFocus?: boolean
@@ -24,7 +25,7 @@ type Props = {
 
 const oneLine = 40
 
-export function Composer({ value, onChange, onSend, onStop, placeholder, running, disabled, busy, queues, accent, autoFocus, choice, onChoose }: Props) {
+export function Composer({ value, onChange, onSend, onStop, placeholder, running, disabled, busy, queues, accent, autoFocus, catalog, choice, onChoose }: Props) {
   const [tall, setTall] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const text = value.trim()
@@ -61,7 +62,7 @@ export function Composer({ value, onChange, onSend, onStop, placeholder, running
             tall && 'basis-full',
           )}
         />
-        {onChoose && <ModelPicker choice={choice} onChange={onChoose} color={accent} className={tall ? 'mr-auto' : undefined} />}
+        {onChoose && <ModelPicker catalog={catalog} choice={choice} onChange={onChoose} color={accent} className={tall ? 'mr-auto' : undefined} />}
         {busy ? (
           <Button size="icon" className="ml-auto size-10 rounded-full disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100" aria-label="Please wait" disabled><Spinner /></Button>
         ) : running && !text ? (

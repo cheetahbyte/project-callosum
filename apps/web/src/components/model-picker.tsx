@@ -4,22 +4,37 @@ import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, ChevronRightIcon, RefreshIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { accountModel, effortNames, models, type Effort, type ModelChoice } from '@/mock/data'
+import { effortNames, type Effort, type ModelCatalog, type ModelChoice, type ModelOption } from '@/mock/data'
 
-type Props = { choice: ModelChoice; onChange: (choice: ModelChoice) => void; color?: string; className?: string }
+type Props = { catalog: ModelCatalog; choice: ModelChoice; onChange: (choice: ModelChoice) => void; color?: string; className?: string }
 
-export function ModelPicker({ choice, onChange, color, className }: Props) {
+function findModel(models: ModelOption[], target?: { upstream?: string; model?: string }) {
+  if (!target?.model) return undefined
+  return models.find(item => item.name === target.model && (!target.upstream || item.upstream === target.upstream))
+}
+
+function defaultEffort(model: ModelOption, fallback?: Effort): Effort | undefined {
+  if (model.efforts.length === 0) return undefined
+  if (model.standard && model.efforts.includes(model.standard)) return model.standard
+  if (fallback && model.efforts.includes(fallback)) return fallback
+  return model.efforts.includes('medium') ? 'medium' : model.efforts[0]
+}
+
+export function ModelPicker({ catalog, choice, onChange, color, className }: Props) {
   const [open, setOpen] = useState(false)
   const [listing, setListing] = useState(false)
   const [note, setNote] = useState('')
-  const model = models.find(item => item.name === (choice.model ?? accountModel))!
-  const effort = choice.effort ?? model.standard
+  const { models, defaultModel } = catalog
+  if (models.length === 0) return null
+  const fallback = findModel(models, defaultModel) ?? models[0]!
+  const model = findModel(models, choice) ?? fallback
+  const effort = choice.effort ?? defaultEffort(model, !choice.model ? defaultModel?.effort : undefined)
 
-  const pick = (name?: string) => {
-    const next = models.find(item => item.name === (name ?? accountModel))!
+  const pick = (option?: ModelOption) => {
+    const next = option ?? fallback
     const keeps = !choice.effort || next.efforts.includes(choice.effort)
     setNote(keeps ? '' : `${effortNames[choice.effort!]} isn't available for ${next.name}`)
-    onChange({ model: name, effort: keeps ? choice.effort : undefined })
+    onChange({ upstream: option?.upstream, model: option?.name, effort: keeps ? choice.effort : undefined })
     setListing(false)
   }
 
@@ -44,7 +59,7 @@ export function ModelPicker({ choice, onChange, color, className }: Props) {
             style={{ '--assistant': color ?? 'var(--primary)' } as React.CSSProperties}
             className="raised w-64 origin-(--transform-origin) rounded-3xl border bg-popover text-popover-foreground outline-none transition-[scale,opacity] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none"
           >
-            {listing ? <ModelList selected={choice.model} onPick={pick} /> : (
+            {listing ? <ModelList models={models} defaultName={defaultModel?.model ?? fallback.name} selected={choice} onPick={pick} /> : (
               <div className="relative p-3 text-center">
                 {(choice.model || choice.effort) && (
                   <Button
@@ -68,7 +83,7 @@ export function ModelPicker({ choice, onChange, color, className }: Props) {
                   {model.name}
                   <ChevronRightIcon className="size-3" />
                 </button>
-                {effort
+                {effort && model.efforts.length > 1
                   ? <EffortSlider efforts={model.efforts} value={effort} onChange={value => {
                       setNote('')
                       onChange({ ...choice, effort: value })
@@ -85,7 +100,7 @@ export function ModelPicker({ choice, onChange, color, className }: Props) {
 }
 
 function EffortSlider({ efforts, value, onChange }: { efforts: Effort[]; value: Effort; onChange: (value: Effort) => void }) {
-  const index = efforts.indexOf(value)
+  const index = Math.max(0, efforts.indexOf(value))
   const last = efforts.length - 1
   return (
     <Slider.Root value={index} min={0} max={last} step={1} thumbAlignment="edge" onValueChange={next => onChange(efforts[next]!)} className="mt-3">
@@ -110,9 +125,11 @@ function EffortSlider({ efforts, value, onChange }: { efforts: Effort[]; value: 
   )
 }
 
-function ModelList({ selected, onPick }: { selected?: string; onPick: (name?: string) => void }) {
+function ModelList({ models, defaultName, selected, onPick }: { models: ModelOption[]; defaultName: string; selected: ModelChoice; onPick: (option?: ModelOption) => void }) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => list.current?.querySelector<HTMLElement>('[aria-checked=true]')?.focus(), [])
+
+  const duplicates = new Set(models.filter((item, i) => models.findIndex(other => other.name === item.name) !== i).map(item => item.name))
 
   const move = (event: React.KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
@@ -125,8 +142,16 @@ function ModelList({ selected, onPick }: { selected?: string; onPick: (name?: st
   return (
     <div ref={list} role="radiogroup" aria-label="Select model" onKeyDown={move} className="max-h-80 overflow-y-auto p-1.5">
       <p aria-hidden className="px-3 pt-2 pb-1.5 text-[13px] text-muted-foreground">Select model</p>
-      <ModelRow name="Default" detail={`${accountModel}, set in Soma`} checked={!selected} onPick={() => onPick()} />
-      {models.map(model => <ModelRow key={model.name} name={model.name} checked={selected === model.name} onPick={() => onPick(model.name)} />)}
+      <ModelRow name="Default" detail={`${defaultName}, set in Soma`} checked={!selected.model} onPick={() => onPick()} />
+      {models.map(model => (
+        <ModelRow
+          key={`${model.upstream ?? ''}/${model.name}`}
+          name={model.name}
+          detail={duplicates.has(model.name) ? model.upstream : undefined}
+          checked={selected.model === model.name && (!selected.upstream || selected.upstream === model.upstream)}
+          onPick={() => onPick(model)}
+        />
+      ))}
     </div>
   )
 }

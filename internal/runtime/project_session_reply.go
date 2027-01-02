@@ -16,7 +16,7 @@ import (
 
 func (rt *Runtime) reportChatSession(ctx context.Context, source AgentRun, session Accepted, name string, outcome inference.Outcome, result inference.Result, model inference.Config) error {
 	return rt.reportSession(ctx, source.RunID, model, Request{
-		Conversation: source.ConversationID, NextTurn: true,
+		Conversation: source.ConversationID, NextTurn: true, Retain: true,
 		Prompt: sessionReplyPrompt(projectChatReplyIntro, "", session.ConversationID, name, outcome, result, "Do not start more work."), projectTurnWorkID: source.WorkID, projectSessionReplyTo: session.RunID,
 	})
 }

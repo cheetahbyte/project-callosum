@@ -70,6 +70,7 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 		tools = withRemote(tools, t.Remote)
 	}
 	tools, call := withFeedback(tools, t.Call, discardFeedback)
+	tools, call = withModelDiscovery(tools, call, cfg)
 	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
