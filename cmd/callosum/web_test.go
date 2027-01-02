@@ -20,7 +20,12 @@ func TestWebStartsOnceAndReplacesAnOlderServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(t.TempDir(), "callosum")
+	prefix := t.TempDir()
+	exe := filepath.Join(prefix, "bin", "callosum")
+	page := filepath.Join(prefix, "share", "callosum", "web")
+	if err = os.Mkdir(filepath.Dir(exe), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err = os.Link(bin, exe); err != nil {
 		t.Skip("cannot link the test binary")
 	}
@@ -46,10 +51,10 @@ func TestWebStartsOnceAndReplacesAnOlderServer(t *testing.T) {
 	if shown, openErr := open(); openErr == nil || !strings.Contains(shown, "install-web.sh") {
 		t.Fatalf("without a page = %q, %v", shown, openErr)
 	}
-	if err = os.Mkdir(filepath.Join(home, "web"), 0o700); err != nil {
+	if err = os.MkdirAll(page, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(home, "web", "index.html"), []byte("page"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(page, "index.html"), []byte("page"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

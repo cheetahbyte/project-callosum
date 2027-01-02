@@ -3,11 +3,10 @@
 `callosum web` covers every project in the data directory (`CALLOSUM_HOME`, by default `~/.callosum`). It needs no token.
 
 ```sh
-./scripts/install-web.sh
 callosum web open
 ```
 
-`install-web.sh` builds the page into `web` in the data directory and needs Bun. `web open` starts the server in the background if none answers on `127.0.0.1:8787`, replaces one older than the installed program, and opens the browser. `callosum web serve` runs it in the foreground, with `--listen` for another address and `--page` for another page directory.
+Homebrew installs the page with the program, in `share/callosum/web`. For a program built from a checkout, run `./scripts/install-web.sh` once. It builds the page into `web` in the data directory and needs Bun. A page installed with the program comes first. `web open` starts the server in the background if none answers on `127.0.0.1:8787`, replaces one older than the installed program, and opens the browser. `callosum web serve` runs it in the foreground, with `--listen` for another address and `--page` for another page directory.
 
 The server listens only on loopback and answers only requests for its exact address. Changes also need its own origin, so other websites cannot send prompts. Stopping it leaves hosted work running.
 

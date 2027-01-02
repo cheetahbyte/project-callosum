@@ -1,6 +1,6 @@
 # Install with Homebrew
 
-This repository is its own Homebrew tap. There is no packaged release yet, so both formulae build the latest `main` from source and need `--HEAD`. Homebrew installs Go for the build.
+This repository is its own Homebrew tap. There is no packaged release yet, so both formulae build the latest `main` from source and need `--HEAD`. Homebrew installs Go and Bun for the build, which also includes the web page for `callosum web open`.
 
 Add the tap. The name must be `cheetahbyte/callosum`, and the URL is required because the repository is not called `homebrew-callosum`:
 
