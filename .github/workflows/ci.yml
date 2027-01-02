@@ -1,4 +1,4 @@
-name: Go CI
+name: CI
 on:
   workflow_dispatch:
   push:
@@ -9,14 +9,59 @@ on:
   pull_request:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.filter.outputs.cli }}
+      axon: ${{ steps.filter.outputs.axon }}
+      lint: ${{ steps.filter.outputs.lint }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            printf 'cli=true\naxon=true\nlint=true\nweb=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
+          cli=false
+          axon=false
+          lint=false
+          web=false
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              .github/workflows/ci.yml)
+                cli=true; axon=true; lint=true; web=true ;;
+              apps/web/*)
+                web=true ;;
+              apps/axon/*)
+                axon=true; lint=true ;;
+              internal/web/*)
+                cli=true; axon=true; lint=true; web=true ;;
+              *)
+                cli=true; axon=true; lint=true ;;
+            esac
+          done <<< "$files"
+          printf 'cli=%s\naxon=%s\nlint=%s\nweb=%s\n' "$cli" "$axon" "$lint" "$web" >> "$GITHUB_OUTPUT"
+
   cli:
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -30,10 +75,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum
       - if: matrix.suite == 'cmd'
         run: go build ./cmd/callosum
       - if: matrix.suite == 'other'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
+        run: sudo apt-get update -qq && sudo apt-get install -qq --yes --no-install-recommends z3
       - name: Test ${{ matrix.suite }}
         shell: bash
         run: |
@@ -54,6 +100,8 @@ jobs:
           go test "${selected[@]}"
 
   axon:
+    needs: changes
+    if: needs.changes.outputs.axon == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -67,6 +115,8 @@ jobs:
       - run: ./apps/axon/scripts/check.sh
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -88,6 +138,8 @@ jobs:
           version: v2.15.0
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
