@@ -1,7 +1,7 @@
 class Callosum < Formula
   desc "Local-first runtime for coding agents and persistent assistants"
   homepage "https://github.com/cheetahbyte/project-callosum"
-  version "0.3.0"
+  version "0.3.1"
   license all_of: ["AGPL-3.0-only", "Apache-2.0"]
 
   head do
@@ -13,19 +13,19 @@ class Callosum < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/callosum-0.3.0-darwin-arm64.tar.gz"
-      sha256 "8abf5e38fda697c1b06de4bc1324757017e58a7963671a2b326e1f8f878e063d"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/callosum-0.3.1-darwin-arm64.tar.gz"
+      sha256 "2ddc0dda7020d6bd96c704217ee233e2e51353ced75bec49a71058b4d1ae2bb3"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/callosum-0.3.0-linux-arm64.tar.gz"
-      sha256 "636931ffa16c079478bcd9f33a783206701a3c8147732f0feb7a5432f6200e03"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/callosum-0.3.1-linux-arm64.tar.gz"
+      sha256 "3b6191dbc1f67b81a7fcda96aa682d8663c0d005fef41e85498704621e2ee5f3"
     end
     on_intel do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/callosum-0.3.0-linux-amd64.tar.gz"
-      sha256 "b22b34dd7ebc51ae260139349275d899a017b5d2e5d10c7c43fc35b02649c79d"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/callosum-0.3.1-linux-amd64.tar.gz"
+      sha256 "400ef6e298302d189fdc15d4b93b93011e2365822c2dc95d99baf872310cc475"
     end
   end
 

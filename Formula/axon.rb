@@ -1,7 +1,7 @@
 class Axon < Formula
   desc "TUI for the Callosum coding agent runtime"
   homepage "https://github.com/cheetahbyte/project-callosum"
-  version "0.3.0"
+  version "0.3.1"
   license "AGPL-3.0-only"
 
   head do
@@ -14,19 +14,19 @@ class Axon < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/axon-0.3.0-darwin-arm64.tar.gz"
-      sha256 "dfacf48f4bfdc8c9838553a50b9d9b638be25a9f7407cab049309eddfed732fc"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/axon-0.3.1-darwin-arm64.tar.gz"
+      sha256 "3d72af7ec67236bfa92c065986caf17f853c20b8550f1568b99a93ffa833ae4c"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/axon-0.3.0-linux-arm64.tar.gz"
-      sha256 "fc2e617625847163d0c6409c10776ed6df54f31a2255b22065dadce418b3d0cd"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/axon-0.3.1-linux-arm64.tar.gz"
+      sha256 "ad4a0b5e36bac386bd59641507ed0f847171a3931cc1943f39221736a787d9f8"
     end
     on_intel do
-      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.0/axon-0.3.0-linux-amd64.tar.gz"
-      sha256 "a67f8b2922825163d9de6541b0d45232c798eb8c73a799e43f92fdfa480764f2"
+      url "https://github.com/cheetahbyte/project-callosum/releases/download/v0.3.1/axon-0.3.1-linux-amd64.tar.gz"
+      sha256 "45b9b845b091bb343627209d6312e7cf08e78ccba555bdf6364224efc86479d2"
     end
   end
 
