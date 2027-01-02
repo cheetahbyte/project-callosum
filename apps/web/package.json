@@ -7,7 +7,7 @@
     "dev:live": "vite --mode live --host 127.0.0.1",
     "check": "tsc --noEmit",
     "test": "bun test",
-    "build": "bun run check && vite build"
+    "build": "bun run check && vite build --mode live"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

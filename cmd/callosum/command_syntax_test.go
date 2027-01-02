@@ -18,7 +18,7 @@ func TestServiceNestedHelp(t *testing.T) {
 		{"device invite", deviceCommand, []string{"invite", "-h"}, "Usage: callosum device invite [--socket PATH] NAME\n"},
 		{"server user add", serverCommand, []string{"user", "add", "--help"}, "Usage: callosum server user add NAME\n"},
 		{"server hub install", serverCommand, []string{"hub", "install", "--help"}, "Usage: callosum server hub install --listen IP:PORT NAME\n"},
-		{"web", webCommand, []string{"--help"}, "Usage: callosum web [--listen IP:PORT] --token-file FILE\n"},
+		{"web", webCommand, []string{"--help"}, "Usage: callosum web serve [--listen IP:PORT] [--page DIR]\n       callosum web open\n"},
 		{"review", reviewCommand, []string{"--help"}, "Usage: callosum review --cwd PATH [--untracked] [--timeout DURATION]\n"},
 		{"integration add", integrationCommand, []string{"add", "--help"}, "Usage: callosum integration add ABSOLUTE_FILE\n"},
 		{"soma use", somaCommand, []string{"use", "--help"}, "Usage: callosum soma [--json] use [--account-default] [--effort E] [UPSTREAM] [MODEL]\n"},

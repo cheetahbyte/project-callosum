@@ -51,7 +51,6 @@ func browserStream(t *testing.T, b webClient, runID string) (*json.Decoder, int)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+b.token)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +69,7 @@ func TestBrowserReachesEveryProject(t *testing.T) {
 		}
 	})
 	all := checkouts(t, e, 2)
-	b := browser(t, web.Local(e.dataDir), strings.Repeat("ba", 32))
+	b := browser(t, web.Local(e.dataDir))
 
 	var runs []wire.Snapshot
 	for i, at := range all {
@@ -149,7 +148,7 @@ func TestBrowserNamesWorkOutsideAHost(t *testing.T) {
 	if err := all[0].host.stop(); err != nil {
 		t.Fatal(err)
 	}
-	b := browser(t, web.Local(e.dataDir), strings.Repeat("ba", 32))
+	b := browser(t, web.Local(e.dataDir))
 	accepted, done := make(chan string, 1), make(chan error, 1)
 	go func() {
 		_, err := all[0].env.runtime(runtime.Seams{}).Run(ctx, runtime.Request{Prompt: "standalone", RequestID: "cli"}, func(ev runtime.Event) {
@@ -190,7 +189,7 @@ func TestBrowserFollowsAWorktreeThroughItsHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := browser(t, web.Local(e.dataDir), strings.Repeat("ba", 32))
+	b := browser(t, web.Local(e.dataDir))
 	frames, status := browserStream(t, b, resp.Run.RunID)
 	var first wire.Frame
 	if err = frames.Decode(&first); err != nil || status != http.StatusOK || first.Snapshot == nil || first.Snapshot.Status != wire.StatusActive {

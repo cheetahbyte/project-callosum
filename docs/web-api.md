@@ -1,14 +1,15 @@
 # Loopback JSON API
 
-One adapter covers every project in the data directory (`CALLOSUM_HOME`, by default `~/.callosum`). Generate a separate token in a private directory.
+`callosum web` covers every project in the data directory (`CALLOSUM_HOME`, by default `~/.callosum`). It needs no token.
 
 ```sh
-(umask 077; openssl rand -hex 32 > "$HOME/.callosum-web-token")
-go run ./cmd/callosum web \
-  --token-file "$HOME/.callosum-web-token"
+./scripts/install-web.sh
+callosum web open
 ```
 
-Use the printed origin with the API paths below. The root and static asset paths return 404. Keep the listener on loopback. Grant the token only to clients you trust with the host's OS access. Restart with a fresh token to revoke access. Stopping the adapter leaves hosted work running.
+`install-web.sh` builds the page into `web` in the data directory and needs Bun. `web open` starts the server in the background if none answers on `127.0.0.1:8787`, replaces one older than the installed program, and opens the browser. `callosum web serve` runs it in the foreground, with `--listen` for another address and `--page` for another page directory.
+
+The server listens only on loopback and answers only requests for its exact address. Changes also need its own origin, so other websites cannot send prompts. Stopping it leaves hosted work running.
 
 Listing and reading conversations needs no running host and starts none. To follow a live reply or continue a conversation, the adapter finds its host among those on their default sockets. A host started with its own `--socket` is not found. Work that no host can stream, such as a standalone command, is refused with `not_owner`. Continuing without a running host returns 503 and starts nothing.
 
@@ -16,14 +17,14 @@ Each listed conversation has a `project_id`. Checkouts of one repository share i
 
 ## Cross-client integration seam
 
-Tests can call `web.Listen(ctx, "127.0.0.1:0", token, source)` from
+Tests can call `web.Listen(ctx, web.Options{Address: "127.0.0.1:0", Source: source})` from
 `internal/web`, where `source` is `web.Local(dataDir)` or one hosted client. Use `Server.URL()` for the selected origin, and close with
-`Server.Close()` followed by `Server.Wait()` (or cancel `ctx`). Use a 64-digit
-hex token and send `Authorization: Bearer <token>` on every API request. For POST,
-also set `Origin` to `Server.URL()` and `Content-Type: application/json`.
+`Server.Close()` followed by `Server.Wait()` (or cancel `ctx`). For POST,
+set `Origin` to `Server.URL()` and `Content-Type: application/json`.
 
 | Request | Successful JSON response |
 | --- | --- |
+| `GET /api/info` | The server's `pid`, `data_dir` and `started` time |
 | `GET /api/conversations/{conversation_id}` | `wire.Snapshot`; its `run_id` is the revision |
 | `POST /api/continue` with `conversation_id`, `expected_run_id`, `request_id`, `prompt` | `wire.StartResponse`, 201 for new work or 200 for a receipt |
 

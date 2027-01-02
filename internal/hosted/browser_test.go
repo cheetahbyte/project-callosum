@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
@@ -33,7 +32,7 @@ func TestBrowserContinuesHostedConversationAndReconnects(t *testing.T) {
 	defer c.CloseIdleConnections()
 	first := start(ctx, t, c, "first", "begin offline")
 	collectAll(ctx, t, c, first.RunID, client.Latest())
-	b := browser(t, c, strings.Repeat("ba", 32))
+	b := browser(t, c)
 	path := "/api/conversations/" + first.ConversationID
 	snap := browserCall[wire.Snapshot](t, b, http.MethodGet, path, nil, http.StatusOK)
 	if snap.RunID != first.RunID || snap.Status != wire.StatusEnded || snap.Text != "First answer." {
@@ -49,7 +48,7 @@ func TestBrowserContinuesHostedConversationAndReconnects(t *testing.T) {
 	if err := b.server.Close(); err != nil {
 		t.Fatal(err)
 	}
-	b = browser(t, c, strings.Repeat("ab", 32))
+	b = browser(t, c)
 	snap = browserCall[wire.Snapshot](t, b, http.MethodGet, path, nil, http.StatusOK)
 	if snap.RunID != second.RunID || snap.Status != wire.StatusActive {
 		t.Fatalf("reconnected view = %+v", snap)
@@ -71,19 +70,18 @@ func TestBrowserContinuesHostedConversationAndReconnects(t *testing.T) {
 type webClient struct {
 	server *web.Server
 	http   *http.Client
-	token  string
 }
 
-func browser(t *testing.T, c web.Source, token string) webClient {
+func browser(t *testing.T, c web.Source) webClient {
 	t.Helper()
-	server, err := web.Listen(t.Context(), "127.0.0.1:0", token, c)
+	server, err := web.Listen(t.Context(), web.Options{Address: "127.0.0.1:0", Source: c})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = server.Close(); _ = server.Wait() })
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(hc.CloseIdleConnections)
-	return webClient{server: server, http: hc, token: token}
+	return webClient{server: server, http: hc}
 }
 
 func browserCall[T any](t *testing.T, b webClient, method, path string, body *wire.StartRequest, status int) T {
@@ -98,7 +96,6 @@ func browserCall[T any](t *testing.T, b webClient, method, path string, body *wi
 		t.Fatal(err)
 	}
 	req.Header.Set("Origin", b.server.URL())
-	req.Header.Set("Authorization", "Bearer "+b.token)
 	if body != nil {
 		req.Header.Set("Content-Type", wire.ContentJSON)
 	}
