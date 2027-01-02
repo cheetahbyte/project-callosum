@@ -98,7 +98,7 @@ func TestBaseGuidanceOpensNoNewInstructionSources(t *testing.T) {
 	}
 	var children int
 	for _, req := range h.gateway.requests() {
-		if strings.Contains(req.System, "HOME-RULE") || strings.Contains(req.System, "available_skills") {
+		if strings.Contains(req.System, "HOME-RULE") || strings.Contains(req.System, "REVIEW-RULE") {
 			t.Errorf("an unselected source was sent: %q", req.System)
 		}
 		if !strings.Contains(req.System, baseMarker) {

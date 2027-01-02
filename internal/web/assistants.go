@@ -78,6 +78,9 @@ func (a adapter) sendAssistantChat(ctx context.Context, w http.ResponseWriter, r
 	var body struct {
 		RequestID string `json:"request_id"`
 		Prompt    string `json:"prompt"`
+		Upstream  string `json:"upstream"`
+		Model     string `json:"model"`
+		Effort    string `json:"effort"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -86,7 +89,10 @@ func (a adapter) sendAssistantChat(ctx context.Context, w http.ResponseWriter, r
 		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "A message needs an assistant ID, request ID and text.")
 		return
 	}
-	resp, err := a.source.LocalChat(ctx, wire.LocalChatRequest{AssistantID: id, RequestID: body.RequestID, Prompt: body.Prompt, Questions: true})
+	resp, err := a.source.LocalChat(ctx, wire.LocalChatRequest{
+		AssistantID: id, RequestID: body.RequestID, Prompt: body.Prompt,
+		Upstream: body.Upstream, Model: body.Model, Effort: body.Effort, Questions: true,
+	})
 	if err != nil {
 		upstreamError(w, err, true)
 		return

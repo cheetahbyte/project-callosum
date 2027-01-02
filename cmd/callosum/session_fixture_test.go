@@ -101,6 +101,10 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		serveCatalog(w)
 		return
 	}
+	if r.URL.Path == "/v1/preferences" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	var body wire.StreamRequest
 	if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 		p.t.Error("unexpected request")

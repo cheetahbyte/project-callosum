@@ -504,15 +504,13 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		return runText(ctx, cfg, in, obs)
 	}
 	tools, call := withFeedback(durableTools(d), d.Call, recordFeedback(d.RecordFeedback))
+	tools, call = withModelDiscovery(tools, call, cfg)
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
 	tools, call = withAttachFile(tools, call, d.Remote, d.AttachFile)
 	tools, call = withStartSession(tools, call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
-	if d.StartWork != nil {
-		tools, call = withModelDiscovery(tools, call, cfg)
-	}
 	tools, call = withSessionControl(tools, call, d.ControlSession)
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)

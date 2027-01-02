@@ -89,7 +89,7 @@ func TestAgentRunOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
 			t.Fatalf("shell description implies isolation: %q", ts.Description)
 		}
 	}
-	if fmt.Sprint(names) != "[list read find grep code write edit shell report_feedback]" {
+	if fmt.Sprint(names) != "[list read find grep code write edit shell report_feedback discover_models]" {
 		t.Fatalf("tools = %v", names)
 	}
 }

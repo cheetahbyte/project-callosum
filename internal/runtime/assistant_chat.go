@@ -134,7 +134,7 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	control := &codingChatControl{rt: chat, assistant: assistantID}
 	var source *Accepted
 	result, err := chat.Run(ctx, Request{
-		Prompt: message, Model: opt.Model, RequestID: AssistantChatRequestPrefix + requestID,
+		Prompt: message, Model: opt.Model, RequestID: AssistantChatRequestPrefix + requestID, Retain: true, Background: true,
 		assistantProfileID: assistantID, chatMCPAssistantID: assistantID,
 		Conversation: id, NextTurn: id != "", ExpectedRunID: opt.ExpectedRunID, assistantChatID: assistantID,
 		questionRoute:          questionRoute{opt.Questions, "", assistant.Assistant.Name, ""},

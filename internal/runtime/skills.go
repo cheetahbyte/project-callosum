@@ -118,11 +118,6 @@ func skillBytes(active []inference.Skill) int {
 }
 
 func (rt *Runtime) skillLibrary(d admission, emit func(Event)) *inference.SkillLibrary {
-	assistant := d.assistantProfileID != "" || d.assistantChatID != "" || d.projectAssignmentWorkID != "" ||
-		d.projectTurnWorkID != "" || d.assistantTriggerID != ""
-	if !assistant {
-		return nil
-	}
 	roots := rt.skillRoots(d.assistantChatID != "")
 	library := &inference.SkillLibrary{}
 	for _, s := range usableSkills(roots) {

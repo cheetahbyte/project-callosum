@@ -43,7 +43,7 @@ func (c outcomeChain) report(ctx context.Context, work Accepted, project, name s
 		}
 		direction += "If an in-scope blocker or missing verification prevents completion, call continue_work now and briefly report the requested fix. Do not ask the user to coordinate routine recovery."
 	}
-	req := Request{Conversation: c.source.ConversationID, NextTurn: true, assistantChatID: c.assistant, projectSessionReplyTo: work.RunID, continuationPlan: plan,
+	req := Request{Conversation: c.source.ConversationID, NextTurn: true, Retain: true, assistantChatID: c.assistant, projectSessionReplyTo: work.RunID, continuationPlan: plan,
 		Prompt: sessionReplyPrompt(assistantChatReplyIntro, project, work.ConversationID, name, outcome, result, direction)}
 	if err := c.rt.reportSession(ctx, c.source.RunID, c.opt.Model, req); err != nil {
 		return errors.Join(workErr, fmt.Errorf("could not report it in the assistant chat: %w", err))

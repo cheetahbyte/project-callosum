@@ -141,7 +141,7 @@ func (t *fakeTree) delegation() *Delegation {
 	}
 }
 
-var agentAndDelegationTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result"}
+var agentAndDelegationTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models", "delegate", "delegation_result"}
 
 func (t *fakeTree) durable(del bool) Durable {
 	d := Durable{RunID: "run-parent", Call: handlerFor(t.fakeStore).call, Recorder: t, Inbox: t}
@@ -287,7 +287,7 @@ func TestDelegateToolYieldsAndDelivers(t *testing.T) {
 }
 
 func TestDelegationToolsAreOfferedOnlyWithDelegation(t *testing.T) {
-	agent := []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}
+	agent := []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "discover_models"}
 	cases := []struct {
 		name     string
 		textOnly bool
@@ -475,7 +475,7 @@ func TestDelegationToolsAreRejectedWhereNotOffered(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 		for i, m := range requestMessages(f, 1)[2:] {
-			if !m.IsError || m.Text() != "unknown tool; the available tools are list, read, find, grep, code, write, edit and shell" {
+			if !m.IsError || m.Text() != "unknown tool; the available tools are list, read, find, grep, code, write, edit, shell and discover_models" {
 				t.Fatalf("result %d = %+v", i, m)
 			}
 			if in := tr.intents[i]; in.Name != "unknown" || in.Decision != DecisionRejected {

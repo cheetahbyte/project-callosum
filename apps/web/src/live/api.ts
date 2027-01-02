@@ -74,6 +74,21 @@ export const Questions = type({
   }).array(),
 })
 
+export const Models = type({
+  version: '1',
+  upstreams: 'string[]',
+  models: type({
+    upstream: 'string',
+    id: 'string',
+    efforts: 'string[]',
+  }).array(),
+  'default?': {
+    'upstream?': 'string',
+    'model?': 'string',
+    'effort?': 'string',
+  },
+})
+
 const Started = type({ run: { run_id: 'string', conversation_id: 'string' } })
 
 const Problem = type({ error: { code: 'string', message: 'string' } })
@@ -113,6 +128,8 @@ export const getAssistants = async (signal?: AbortSignal) => read(Assistants(awa
 
 export const getAssistantChat = async (id: string, signal?: AbortSignal) => read(Thread(await (await get(`/assistants/${encodeURIComponent(id)}/chat`, signal)).json()))
 
+export const getModels = async (signal?: AbortSignal) => read(Models(await (await get('/models', signal)).json()))
+
 export type Post = { path: string; body: object }
 
 export const post = async ({ path, body }: Post): Promise<unknown> =>
@@ -149,11 +166,21 @@ export async function readRun(id: string, signal: AbortSignal, onChange: (run: R
   }
 }
 
-export function messagePost(target: { conversationId: string; assistantId?: string; runId?: string; running: boolean }, text: string, requestId: string): Post | undefined {
+export function messagePost(
+  target: { conversationId: string; assistantId?: string; runId?: string; running: boolean },
+  text: string,
+  requestId: string,
+  model?: { upstream?: string; model?: string; effort?: string },
+): Post | undefined {
   const { conversationId, assistantId, runId, running } = target
-  if (assistantId && !running) return { path: `/assistants/${encodeURIComponent(assistantId)}/chat`, body: { request_id: requestId, prompt: text } }
+  const extra = {
+    ...(model?.upstream ? { upstream: model.upstream } : {}),
+    ...(model?.model ? { model: model.model } : {}),
+    ...(model?.effort ? { effort: model.effort } : {}),
+  }
+  if (assistantId && !running) return { path: `/assistants/${encodeURIComponent(assistantId)}/chat`, body: { request_id: requestId, prompt: text, ...extra } }
   if (!runId) return
   return running
     ? { path: `/runs/${encodeURIComponent(runId)}/steer`, body: { request_id: requestId, message: text } }
-    : { path: '/continue', body: { request_id: requestId, conversation_id: conversationId, expected_run_id: runId, prompt: text } }
+    : { path: '/continue', body: { request_id: requestId, conversation_id: conversationId, expected_run_id: runId, prompt: text, ...extra } }
 }

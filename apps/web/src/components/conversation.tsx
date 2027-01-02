@@ -205,8 +205,9 @@ export function Conversation({
             busy={store.busy}
             queues={store.sample}
             accent={store.assistants.find(item => item.id === chat.assistantId)?.color}
+            catalog={store.catalog}
             choice={store.choices[chat.id] ?? {}}
-            onChoose={store.sample ? choice => store.choose(chat.id, choice) : undefined}
+            onChoose={store.catalog.models.length > 0 ? choice => store.choose(chat.id, choice) : undefined}
             placeholder={chat.status === 'running' ? 'Add to this run' : chat.kind === 'assistant' ? `Message ${chat.title}` : 'Ask for a change'}
           />
         )}
