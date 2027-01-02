@@ -4,12 +4,22 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"slices"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+var (
+	errCheckoutMissing = errors.New("the project's folder no longer exists")
+	errHostNotStarted  = errors.New("the project could not be started")
+	errElsewhere       = refused(http.StatusConflict, wire.CodeNotOwner, "the run is live in another process")
 )
 
 type Source interface {
@@ -18,15 +28,22 @@ type Source interface {
 	Conversation(ctx context.Context, id string) (wire.Snapshot, error)
 	Observe(ctx context.Context, runID string, from client.Position, fn func(wire.Frame) error) error
 	Start(ctx context.Context, req wire.StartRequest) (wire.StartResponse, error)
+	Steer(ctx context.Context, runID string, req wire.SteerRequest) (wire.SteerResponse, error)
+	Cancel(ctx context.Context, runID string) (wire.Snapshot, error)
+	Questions(ctx context.Context) (runtime.UserQuestionsView, error)
+	Answer(ctx context.Context, id string, answer runtime.UserAnswer) error
 }
+
+type Launch func(ctx context.Context, workspace string) error
 
 type local struct {
 	dataDir string
+	launch  Launch
 	rt      *runtime.Runtime
 }
 
-func Local(dataDir string) Source {
-	return local{dataDir: dataDir, rt: runtime.New(runtime.Options{DataDir: dataDir, Workspace: dataDir})}
+func Local(dataDir string, launch Launch) Source {
+	return local{dataDir: dataDir, launch: launch, rt: runtime.New(runtime.Options{DataDir: dataDir, Workspace: dataDir})}
 }
 
 func (l local) ProjectThreads(ctx context.Context) (runtime.ProjectThreadsView, error) {
@@ -52,12 +69,92 @@ func (l local) Conversation(ctx context.Context, id string) (wire.Snapshot, erro
 
 func (l local) Start(ctx context.Context, req wire.StartRequest) (wire.StartResponse, error) {
 	var resp wire.StartResponse
-	err := l.withHost(ctx, req.ConversationID, func(c *client.Client, _ wire.Snapshot) error {
-		var err error
-		resp, err = c.Start(ctx, req)
+	c, workspace, err := l.target(ctx, req)
+	if err != nil {
+		return resp, err
+	}
+	defer c.CloseIdleConnections()
+	if _, err = c.Host(ctx); errors.Is(err, client.ErrUnavailable) {
+		err = l.start(ctx, workspace)
+	}
+	if err != nil {
+		return resp, err
+	}
+	req.Workspace = workspace
+	return c.Start(ctx, req)
+}
+
+func (l local) target(ctx context.Context, req wire.StartRequest) (*client.Client, string, error) {
+	workspace := req.Workspace
+	if req.ConversationID != "" {
+		rec, err := l.record(ctx, req.ExpectedRunID)
+		if err != nil {
+			return nil, "", err
+		}
+		if rec.ConversationID != req.ConversationID {
+			return nil, "", refused(http.StatusNotFound, wire.CodeUnknownConversation, "no such conversation")
+		}
+		workspace = rec.Workspace
+	}
+	if _, err := os.Stat(workspace); errors.Is(err, fs.ErrNotExist) {
+		return nil, "", errCheckoutMissing
+	}
+	rt := runtime.New(runtime.Options{DataDir: l.dataDir, Workspace: workspace})
+	return client.ForConversation(ctx, rt, l.dataDir, req.ConversationID)
+}
+
+func (l local) start(ctx context.Context, workspace string) error {
+	if _, err := os.Stat(workspace); errors.Is(err, fs.ErrNotExist) {
+		return errCheckoutMissing
+	}
+	if l.launch == nil {
+		return client.ErrUnavailable
+	}
+	if err := l.launch(ctx, workspace); err != nil {
+		return fmt.Errorf("%w: %w", errHostNotStarted, err)
+	}
+	return nil
+}
+
+func (l local) Steer(ctx context.Context, runID string, req wire.SteerRequest) (wire.SteerResponse, error) {
+	var resp wire.SteerResponse
+	rec, err := l.record(ctx, runID)
+	if err != nil {
+		return resp, err
+	}
+	err = l.owner(ctx, rec, func(c *client.Client) error {
+		resp, err = c.Steer(ctx, runID, req)
 		return err
 	})
 	return resp, err
+}
+
+func (l local) Cancel(ctx context.Context, runID string) (wire.Snapshot, error) {
+	var snap wire.Snapshot
+	rec, err := l.record(ctx, runID)
+	if err != nil {
+		return snap, err
+	}
+	err = l.owner(ctx, rec, func(c *client.Client) error {
+		snap, err = c.Cancel(ctx, runID)
+		return err
+	})
+	return snap, err
+}
+
+func (l local) Questions(ctx context.Context) (runtime.UserQuestionsView, error) {
+	return l.rt.ReadUserQuestions(ctx)
+}
+
+func (l local) Answer(ctx context.Context, id string, answer runtime.UserAnswer) error {
+	err := l.rt.AnswerUserQuestion(ctx, id, answer)
+	if errors.Is(err, runtime.ErrQuestionUnavailable) {
+		return refused(http.StatusConflict, wire.CodeQuestionUnavailable, err.Error())
+	}
+	if invalid, ok := errors.AsType[*inference.InputError](err); ok {
+		return refused(http.StatusBadRequest, wire.CodeInvalidRequest, invalid.Message)
+	}
+	return err
 }
 
 func (l local) withHost(ctx context.Context, id string, use func(*client.Client, wire.Snapshot) error) error {
@@ -92,29 +189,43 @@ func (l local) Observe(ctx context.Context, runID string, from client.Position, 
 		return err
 	}
 	if rec.Live {
-		hosts := client.LocalHosts(ctx, l.dataDir)
-		slices.SortStableFunc(hosts, func(a, b wire.HostInfo) int {
-			return cmp.Compare(distance(a, rec), distance(b, rec))
-		})
-		for _, host := range hosts {
-			c, connectErr := l.connect(host.Workspace)
-			if connectErr != nil {
-				return connectErr
-			}
-			err = c.Observe(ctx, runID, from, fn)
-			c.CloseIdleConnections()
-			if !client.IsCode(err, wire.CodeNotOwner) && !client.IsCode(err, wire.CodeUnknownRun) && !errors.Is(err, client.ErrUnavailable) {
-				return err
-			}
+		err = l.owner(ctx, rec, func(c *client.Client) error { return c.Observe(ctx, runID, from, fn) })
+		if !client.IsCode(err, wire.CodeNotOwner) {
+			return err
 		}
 		if rec, err = l.record(ctx, runID); err != nil {
 			return err
 		}
 		if rec.Live {
-			return refused(http.StatusConflict, wire.CodeNotOwner, "the run is live in another process")
+			return errElsewhere
 		}
 	}
 	return l.saved(ctx, rec, fn)
+}
+
+func (l local) owner(ctx context.Context, rec runtime.RunRecord, use func(*client.Client) error) error {
+	hosts := client.LocalHosts(ctx, l.dataDir)
+	slices.SortStableFunc(hosts, func(a, b wire.HostInfo) int {
+		return cmp.Compare(distance(a, rec), distance(b, rec))
+	})
+	for _, host := range hosts {
+		c, err := l.connect(host.Workspace)
+		if err != nil {
+			return err
+		}
+		err = use(c)
+		c.CloseIdleConnections()
+		if !client.IsCode(err, wire.CodeNotOwner) && !client.IsCode(err, wire.CodeUnknownRun) && !errors.Is(err, client.ErrUnavailable) {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !rec.Live {
+		return refused(http.StatusConflict, wire.CodeNotSteerable, "the run already ended")
+	}
+	return errElsewhere
 }
 
 func distance(host wire.HostInfo, rec runtime.RunRecord) int {

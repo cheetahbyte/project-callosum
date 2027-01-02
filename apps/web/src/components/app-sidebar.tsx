@@ -35,7 +35,7 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
           <span className="font-semibold tracking-tight">Callosum</span>
           <Button variant="ghost" size="icon" className="ml-auto text-muted-foreground" aria-label="Search" onClick={onSearch}><SearchIcon /></Button>
         </div>
-        {!store.readOnly && <Button variant="outline" size="lg" className="raised h-10 justify-start gap-2.5 rounded-xl bg-card px-3 hover:bg-card/60" onClick={() => open('new')}><EditIcon />New chat</Button>}
+        <Button variant="outline" size="lg" className="raised h-10 justify-start gap-2.5 rounded-xl bg-card px-3 hover:bg-card/60" onClick={() => open('new')}><EditIcon />New chat</Button>
       </SidebarHeader>
 
       <SidebarContent className="gap-4">
@@ -72,7 +72,7 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
                 <DropdownMenuItem onClick={() => setExpanded(Object.fromEntries(store.projects.map(item => [item.id, true])))}>Open all</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setExpanded(Object.fromEntries(store.projects.map(item => [item.id, false])))}>Close all</DropdownMenuItem>
               </Menu>
-              {!store.readOnly && <Button variant="ghost" size="icon-xs" aria-label="Add project" onClick={() => setAdding(true)}><PlusIcon /></Button>}
+              {store.sample && <Button variant="ghost" size="icon-xs" aria-label="Add project" onClick={() => setAdding(true)}><PlusIcon /></Button>}
             </Actions>
           </div>
           {listed && store.projects.map((project, index) => (
@@ -82,16 +82,15 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
               chats={store.chats.filter(chat => chat.projectId === project.id)}
               selected={store.selected}
               online={store.online}
-              readOnly={store.readOnly}
               open={expanded[project.id] ?? index === 0}
               onToggle={() => setExpanded(all => ({ ...all, [project.id]: !(all[project.id] ?? index === 0) }))}
               onOpen={open}
-              onRemove={() => store.removeProject(project.id)}
+              onRemove={store.sample ? () => store.removeProject(project.id) : undefined}
             />
           ))}
         </SidebarGroup>
 
-        {(!store.readOnly || store.chats.some(chat => chat.kind === 'plain')) && <SidebarGroup className="px-3">
+        {(store.sample || store.chats.some(chat => chat.kind === 'plain')) && <SidebarGroup className="px-3">
           <Label>Chats</Label>
           <SidebarMenu>
             {store.chats.filter(chat => chat.kind === 'plain').map(chat => <ChatRow key={chat.id} chat={chat} active={store.selected === chat.id} online={store.online} onOpen={open} />)}
@@ -107,7 +106,7 @@ export function AppSidebar({ store, onSearch }: { store: Store; onSearch: () => 
             <span className="ml-auto text-xs text-muted-foreground">{store.online ? 'Connected' : 'Offline'}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="w-56">
-            {(!store.readOnly || !store.online) && <DropdownMenuItem onClick={store.toggleHost}>{store.online ? 'Preview offline state' : 'Reconnect'}</DropdownMenuItem>}
+            {(store.sample || !store.online) && <DropdownMenuItem onClick={store.toggleHost}>{store.online ? 'Preview offline state' : 'Reconnect'}</DropdownMenuItem>}
             <DropdownMenuItem onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Use light theme' : 'Use dark theme'}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -154,14 +153,13 @@ type ProjectProps = {
   chats: Chat[]
   selected: string
   online: boolean
-  readOnly: boolean
   open: boolean
   onToggle: () => void
   onOpen: (id: string) => void
-  onRemove: () => void
+  onRemove?: () => void
 }
 
-function ProjectGroup({ project, chats, selected, online, readOnly, open, onToggle, onOpen, onRemove }: ProjectProps) {
+function ProjectGroup({ project, chats, selected, online, open, onToggle, onOpen, onRemove }: ProjectProps) {
   const [all, setAll] = useState(false)
   return (
     <div>
@@ -169,11 +167,12 @@ function ProjectGroup({ project, chats, selected, online, readOnly, open, onTogg
         <button onClick={onToggle} aria-expanded={open} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
           <span className="truncate">{project.name}</span>
+          {project.detail && <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground">{project.detail}</span>}
         </button>
-        {!readOnly && <Actions className="group-hover/project:opacity-100 group-focus-within/project:opacity-100">
-          <Menu label={`Options for ${project.name}`}><DropdownMenuItem onClick={onRemove}>Remove from list</DropdownMenuItem></Menu>
+        <Actions className="group-hover/project:opacity-100 group-focus-within/project:opacity-100">
+          {onRemove && <Menu label={`Options for ${project.name}`}><DropdownMenuItem onClick={onRemove}>Remove from list</DropdownMenuItem></Menu>}
           <Button variant="ghost" size="icon-xs" aria-label={`New chat in ${project.name}`} onClick={() => onOpen(`new/${project.id}`)}><PlusIcon /></Button>
-        </Actions>}
+        </Actions>
       </div>
       {open && (
         <SidebarMenu>

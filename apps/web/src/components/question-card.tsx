@@ -3,9 +3,10 @@ import { Face } from '@/components/face'
 import { ArrowUpIcon } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import { cn } from '@/lib/utils'
 import type { Question } from '@/mock/data'
 
-type Props = { question: Question; assistantId: string; disabled: boolean; onAnswer: (text: string) => void }
+type Props = { question: Question; assistantId?: string; disabled: boolean; onAnswer: (text: string) => void }
 
 export function QuestionCard({ question, assistantId, disabled, onAnswer }: Props) {
   const [text, setText] = useState('')
@@ -23,7 +24,7 @@ export function QuestionCard({ question, assistantId, disabled, onAnswer }: Prop
 
   return (
     <section aria-label="Question" className="raised relative rounded-[28px] border bg-card p-2">
-      <Face live id={assistantId} state={disabled ? 'sleeping' : 'question'} className="absolute -top-11 left-5 size-13" />
+      {assistantId && <Face live id={assistantId} state={disabled ? 'sleeping' : 'question'} className="absolute -top-11 left-5 size-13" />}
       <h2 className="px-3.5 pt-3.5 pb-2 text-base font-medium">{question.title}</h2>
       {question.options.map((option, index) => (
         <button
@@ -35,7 +36,7 @@ export function QuestionCard({ question, assistantId, disabled, onAnswer }: Prop
           <Kbd className="mt-0.5">{index + 1}</Kbd>
           <span className="min-w-0 text-base leading-6">
             {option.label}
-            {option.recommended && <span className="ml-2 assistant-ink text-[13px]">Recommended</span>}
+            {option.recommended && <span className={cn('ml-2 text-[13px]', assistantId ? 'assistant-ink' : 'text-muted-foreground')}>Recommended</span>}
             {option.reason && <span className="block text-sm leading-5 text-muted-foreground">{option.reason}</span>}
           </span>
         </button>
@@ -54,7 +55,7 @@ export function QuestionCard({ question, assistantId, disabled, onAnswer }: Prop
           placeholder="Or write your own answer"
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
         />
-        <Button type="submit" size="icon" aria-label="Send answer" disabled={!text.trim() || disabled} className="size-9 rounded-full bg-(--assistant) text-black disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100 hover:bg-(--assistant)/85">
+        <Button type="submit" size="icon" aria-label="Send answer" disabled={!text.trim() || disabled} className={cn('size-9 rounded-full disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100', assistantId && 'bg-(--assistant) text-black hover:bg-(--assistant)/85')}>
           <ArrowUpIcon />
         </Button>
       </form>

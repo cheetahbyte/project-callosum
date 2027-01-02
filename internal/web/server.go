@@ -33,6 +33,7 @@ type Options struct {
 	DataDir string
 	Page    string
 	Source  Source
+	Launch  Launch
 }
 
 func Listen(ctx context.Context, opts Options) (*Server, error) {
@@ -41,7 +42,7 @@ func Listen(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.New("API address must be a literal loopback IP and port")
 	}
 	if opts.Source == nil {
-		opts.Source = Local(opts.DataDir)
+		opts.Source = Local(opts.DataDir, opts.Launch)
 	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr.String())

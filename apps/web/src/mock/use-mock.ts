@@ -73,6 +73,7 @@ export function useMock() {
   const send = useCallback((id: string, text: string, queue: boolean) => {
     const chat = latest.current.find(item => item.id === id)
     if (!chat) return
+    setDrafts(all => ({ ...all, [id]: '' }))
     if (chat.status !== 'running') return start.current(id, text)
     if (queue) return update(id, item => ({ ...item, queue: [...item.queue, text] }))
     update(id, item => {
@@ -155,6 +156,7 @@ export function useMock() {
     const chat: Chat = { id, title, kind: projectId ? 'coding' : 'plain', projectId, status: 'idle', queue: [], blocks: [] }
     setChats(all => [chat, ...all])
     setChoices(all => ({ ...all, [id]: all.new ?? {}, new: {} }))
+    setDrafts(all => ({ ...all, new: '' }))
     open(id)
     start.current(id, text)
   }, [open])
@@ -171,5 +173,5 @@ export function useMock() {
   const choose = useCallback((id: string, choice: ModelChoice) => setChoices(all => ({ ...all, [id]: choice })), [])
   const setDraft = useCallback((id: string, text: string) => setDrafts(all => ({ ...all, [id]: text })), [])
 
-  return { host: 'MiniPC', readOnly: false, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
+  return { host: 'MiniPC', sample: true, stopping: false, busy: false, notice: undefined as string | undefined, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
 }

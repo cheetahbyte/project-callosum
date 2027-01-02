@@ -84,7 +84,7 @@ func browser(t *testing.T, c web.Source) webClient {
 	return webClient{server: server, http: hc}
 }
 
-func browserCall[T any](t *testing.T, b webClient, method, path string, body *wire.StartRequest, status int) T {
+func browserCall[T any](t *testing.T, b webClient, method, path string, body any, status int) T {
 	t.Helper()
 	var out T
 	data, err := json.Marshal(body)

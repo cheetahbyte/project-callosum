@@ -40,10 +40,11 @@ Restore the eight remaining interactive commands through the Callosum SDK/runtim
 
 ## Web Interface
 
-- First slice of M9 ([#20](https://github.com/cheetahbyte/project-callosum/issues/20)): read-only browser view over `callosum web` loopback API (`GET /api/threads`, `GET /api/threads/{id}`, `GET /api/runs/{id}/events`) with address and origin checks, and no token. Local attachment paths are stripped.
+- First slice of M9 ([#20](https://github.com/cheetahbyte/project-callosum/issues/20)): browser view over the `callosum web` [loopback API](../web-api.md) with address and origin checks, and no token. Local attachment paths are stripped.
 - **Streaming & resilience.** Event stream is NDJSON with host frames/cursors, always starting with a snapshot (including on reconnect). Closing the page never cancels work; reconnecting starts nothing. Runs outside any host show their saved state and say that they run elsewhere. When unreachable, the UI retains its last view, indicates the disconnect, and retries.
 - **One interface for every project.** One `callosum web` covers a data directory. It reads saved conversations directly, finds the host that owns a live run, and never starts a host to read.
-- **Grouping & limits.** Lists the newest 100 conversations grouped by project identity, so checkouts of one repository stay together and same-named projects stay apart (falling back to Chats when the project is unknown). Shows changed paths and per-tool counts; diffs, command text, and inline steering positions are not yet exposed.
+- **Sending.** Send, steer, stop, answer questions, and start a chat in any listed project. Sending starts the project's host if needed; a failed start sends nothing and says why. Text stays in the field until the host accepts it. An unconfirmed message is shown as unconfirmed and never resent automatically; sending the same text again reuses its request ID. Assistants, model choice, queued messages, and new worktrees are not available yet.
+- **Grouping & limits.** Lists the newest 100 conversations grouped by project identity, so checkouts of one repository stay together and same-named projects stay apart and show their parent folder (falling back to Chats when the project is unknown). Shows changed paths and per-tool counts; diffs, command text, and inline steering positions are not yet exposed.
 
 ---
 

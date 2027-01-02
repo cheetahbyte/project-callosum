@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { applyFrame, Frame, Thread, Threads, type Run } from './api'
-import { toBlocks, toProjects } from './convert'
+import { applyFrame, Frame, post, Refused, unclear, Thread, Threads, type Run } from './api'
+import { toBlocks, toProjects, toQuestion } from './convert'
 
 const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
 const frames = () => sample('events.ndjson').trim().split('\n').map(line => Frame.assert(JSON.parse(line)))
@@ -16,8 +16,34 @@ test('reads the host’s list', () => {
 test('keeps projects with the same name apart', () => {
   const { threads } = Threads.assert(JSON.parse(sample('threads.json')))
   const [first] = threads
-  const all = [first!, { ...first!, project_id: 'dir-other' }, first!, { ...first!, project: '', project_id: undefined }]
-  assert.deepEqual(toProjects(all), [{ id: 'dir-callosum', name: 'callosum' }, { id: 'dir-other', name: 'callosum' }])
+  const all = [first!, { ...first!, project_id: 'dir-other', project_path: '/home/me/forks/callosum' }, first!, { ...first!, project: '', project_id: undefined }]
+  assert.deepEqual(toProjects(all), [{ id: 'dir-callosum', name: 'callosum', detail: '/work' }, { id: 'dir-other', name: 'callosum', detail: 'me/forks' }])
+  assert.deepEqual(toProjects(threads).map(project => project.detail), [undefined, undefined])
+})
+
+test('shows the recommended option with its reason', () => {
+  const { options } = toQuestion({
+    id: 'q', conversation_id: 'c', question: 'Which day?', recommended: 'fri', reason: 'More time',
+    options: [{ id: 'mon', label: 'Monday' }, { id: 'fri', label: 'Friday' }],
+  })
+  assert.deepEqual(options.map(option => [option.label, option.reason, option.recommended]), [['Monday', undefined, false], ['Friday', 'More time', true]])
+})
+
+test('tells a refused message from an unclear one', async () => {
+  const real = globalThis.fetch
+  const answers = [
+    () => Response.json({ error: { code: 'stale_revision', message: 'It advanced.' } }, { status: 409 }),
+    () => Response.json({ error: { code: 'uncertain', message: 'Unconfirmed.' } }, { status: 502 }),
+    () => { throw new TypeError('offline') },
+  ]
+  const seen: boolean[] = []
+  for (const answer of answers) {
+    globalThis.fetch = (async () => answer()) as unknown as typeof fetch
+    await post({ path: '/continue', body: {} }).catch(error => seen.push(unclear(error)))
+  }
+  globalThis.fetch = real
+  assert.deepEqual(seen, [false, true, true])
+  assert.equal(unclear(new Refused('host_not_started', '')), false)
 })
 
 test('refuses a version it does not know', () => {

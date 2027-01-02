@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	sdk "github.com/cheetahbyte/project-callosum/client"
 	"github.com/cheetahbyte/project-callosum/internal/web"
 )
 
@@ -48,13 +49,28 @@ func webCommand(args []string, out, errOut io.Writer) int {
 		if page == "" {
 			page = webPage(home)
 		}
-		err = serveWeb(ctx, web.Options{Address: cli.Serve.Listen, DataDir: home, Page: page}, out)
+		err = serveWeb(ctx, web.Options{Address: cli.Serve.Listen, DataDir: home, Page: page, Launch: launchHost(home)}, out)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
 	}
 	return 0
+}
+
+func launchHost(home string) web.Launch {
+	return func(ctx context.Context, workspace string) error {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		c, _, err := sdk.OpenOrStart(ctx, sdk.LaunchOptions{Options: sdk.Options{Workspace: workspace, DataDir: home}, Executable: exe})
+		if err != nil {
+			return err
+		}
+		c.Close()
+		return nil
+	}
 }
 
 func webHome() (string, error) {

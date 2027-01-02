@@ -1,5 +1,5 @@
-import type { Block } from '@/mock/data'
-import type { Run, Threads as List, Turn } from './api'
+import type { Block, Project, Question } from '@/mock/data'
+import type { Questions, Run, Threads as List, Turn } from './api'
 
 type Threads = typeof List.infer.threads
 
@@ -61,10 +61,23 @@ export const elsewhere = (runId: string): Block => ({
 })
 
 export function toProjects(threads: Threads) {
-  const names = new Map<string, string>()
-  for (const { project, project_id: id } of threads) if (id && !names.has(id)) names.set(id, project)
-  return [...names].map(([id, name]) => ({ id, name }))
+  const projects = new Map<string, Project & { path?: string }>()
+  for (const { project, project_id: id, project_path: path } of threads) if (id && !projects.has(id)) projects.set(id, { id, name: project, path })
+  const all = [...projects.values()]
+  return all.map(({ id, name, path }): Project => {
+    const shared = all.some(other => other.id !== id && other.name === name)
+    return { id, name, detail: shared ? path?.split('/').slice(-3, -1).join('/') : undefined }
+  })
 }
+
+export const toQuestion = (asked: typeof Questions.infer.questions[number]): Question => ({
+  title: asked.question,
+  options: asked.options.map(option => ({
+    label: option.label,
+    reason: [option.preview, option.id === asked.recommended && asked.reason].filter(Boolean).join(' · ') || undefined,
+    recommended: option.id === asked.recommended,
+  })),
+})
 
 export function toBlocks(turns: Turn[], run?: Run): Block[] {
   return turns.flatMap((turn, index): Block[] => {
