@@ -21,6 +21,8 @@ type (
 		// Projects are the current associations in a list. It is nil in a
 		// detail, which has its own, and from a runtime that predates it.
 		Projects []AssistantProjectItem `json:"projects,omitzero"`
+		Chat     *ThreadItem            `json:"chat,omitempty"`
+		Work     []ProjectWorkItem      `json:"work,omitempty"`
 	}
 	AvatarItem struct {
 		Shape    string `json:"shape"`
@@ -83,9 +85,39 @@ func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 		if err != nil && !errors.Is(err, ErrAssistantArchived) {
 			return AssistantsView{}, err
 		}
-		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, a.ID), Projects: projectItems(projects)}
+		item := AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, a.ID), Projects: projectItems(projects)}
+		item.Chat, err = assistantChatSummary(ctx, store, a.ID)
+		if err != nil {
+			return AssistantsView{}, err
+		}
+		works, err := store.AssistantChatWorks(ctx, a.ID)
+		if err != nil {
+			return AssistantsView{}, err
+		}
+		for _, work := range works {
+			item.Work = append(item.Work, ProjectWorkItem{ProjectID: work.ProjectID, ProjectName: work.ProjectName, Workspace: work.Workspace, ConversationID: work.ConversationID, RunID: work.RunID, Outcome: work.Outcome})
+		}
+		view.Assistants[i] = item
 	}
 	return view, nil
+}
+
+func assistantChatSummary(ctx context.Context, store *history.Store, assistantID string) (*ThreadItem, error) {
+	id, workspace, err := store.AssistantChatTarget(ctx, assistantID)
+	if err != nil || id == "" {
+		return nil, err
+	}
+	rows, err := store.ListThreadPrompts(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.ID == id {
+			chat, readErr := listedThread(ctx, store, row, workspace)
+			return &chat, readErr
+		}
+	}
+	return nil, nil
 }
 
 func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDetailView, error) {

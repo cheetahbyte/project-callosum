@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { envStyle } from 'env.style/vite'
 import { defineConfig, type ServerOptions } from 'vite'
 
 function live(): ServerOptions {
@@ -20,7 +21,7 @@ function live(): ServerOptions {
 }
 
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), envStyle()],
   cacheDir: mode === 'live' ? 'node_modules/.vite-live' : undefined,
   optimizeDeps: { exclude: ['@orbiq-one/bot-mascot'] },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

@@ -120,12 +120,22 @@ func sampleFrames() []wire.Frame {
 	}
 }
 
+func sampleAssistants() runtime.AssistantsView {
+	chat := sampleThreads().Threads[0].ThreadItem
+	work := runtime.ProjectWorkItem{ProjectID: "garden", ProjectName: "Garden", Workspace: "/work/garden", ConversationID: strings.Repeat("d", 32), RunID: firstRun, Outcome: "running"}
+	return runtime.AssistantsView{Version: runtime.ReadVersion, Assistants: []runtime.AssistantItem{{ID: strings.Repeat("e", 32), Name: "Ada", Avatar: runtime.AvatarItem{Color: "#123456"}, Chat: &chat, Work: []runtime.ProjectWorkItem{work}}}}
+}
+
 func TestReadRoutesMatchTheSamples(t *testing.T) {
 	srv := serveHost(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" {
 			t.Error("adapter changed something or sent a credential")
 		}
 		switch r.URL.Path {
+		case "/v1/assistants":
+			reply(t, w, sampleAssistants())
+		case "/v1/assistants/" + strings.Repeat("e", 32) + "/chat":
+			reply(t, w, sampleThread())
 		case "/v1/threads":
 			reply(t, w, sampleThreads())
 		case "/v1/threads/" + conversationID:
@@ -139,9 +149,11 @@ func TestReadRoutesMatchTheSamples(t *testing.T) {
 		}
 	})
 	for name, path := range map[string]string{
-		"threads.json":  "/api/threads",
-		"thread.json":   "/api/threads/" + conversationID,
-		"events.ndjson": "/api/runs/" + liveRun + "/events",
+		"assistants.json":     "/api/assistants",
+		"assistant-chat.json": "/api/assistants/" + strings.Repeat("e", 32) + "/chat",
+		"threads.json":        "/api/threads",
+		"thread.json":         "/api/threads/" + conversationID,
+		"events.ndjson":       "/api/runs/" + liveRun + "/events",
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, body := open(t.Context(), t, srv, path)

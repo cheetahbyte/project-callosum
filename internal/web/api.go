@@ -31,6 +31,19 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readLimit)
 	defer cancel()
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/api/assistants":
+		view, err := a.source.Assistants(ctx)
+		if err != nil {
+			upstreamError(w, err, false)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/assistants/"):
+		if id, ok := between(r.URL.Path, "/api/assistants/", "/chat"); ok {
+			a.assistantChat(ctx, w, id)
+		} else {
+			problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
+		}
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, conversationPath):
 		id := strings.TrimPrefix(r.URL.Path, conversationPath)
 		if !fullID(id) {
@@ -76,11 +89,7 @@ func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
 		upstreamError(w, err, false)
 		return
 	}
-	for _, turn := range view.Turns {
-		for i := range turn.Attachments {
-			turn.Attachments[i].Path = ""
-		}
-	}
+	hideAttachmentPaths(view)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -118,6 +127,8 @@ func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 		problem(w, http.StatusConflict, wire.CodeConversationBusy, "Nothing was sent: "+hostMessage(err))
 	case client.IsCode(err, wire.CodeRequestConflict):
 		problem(w, http.StatusConflict, wire.CodeRequestConflict, "That request ID was already used. Nothing was started.")
+	case client.IsCode(err, wire.CodeUnknownAssistant):
+		problem(w, http.StatusNotFound, wire.CodeUnknownAssistant, "No such assistant.")
 	case client.IsCode(err, wire.CodeUnknownConversation), client.IsCode(err, wire.CodeUnknownRun):
 		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation.")
 	case client.IsCode(err, wire.CodeNotOwner):

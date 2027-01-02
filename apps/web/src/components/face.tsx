@@ -14,9 +14,12 @@ const definitions: Record<string, AvatarDefinition> = {
 let loaded: Engine | undefined
 const loading = import('@/mascots/engine').then(engine => (loaded = engine))
 
-type FaceProps = { id: string; state?: AvatarState; live?: boolean; className?: string }
+type FaceProps = { assistant: import('@/mock/data').Assistant; state?: AvatarState; live?: boolean; className?: string }
 
-export function Face({ id, state = 'idle', live = false, className }: FaceProps) {
+export function Face({ assistant, state = 'idle', live = false, className }: FaceProps) {
+  const { id, face, color } = assistant
+  const definition = face?.definition ?? definitions[id]
+  const fingerprint = JSON.stringify([definition, face?.material, color])
   const host = useRef<HTMLSpanElement>(null)
   const avatar = useRef<MountedAvatar>(undefined)
   const [engine, setEngine] = useState(loaded)
@@ -29,13 +32,16 @@ export function Face({ id, state = 'idle', live = false, className }: FaceProps)
   }, [engine])
 
   useLayoutEffect(() => {
-    if (!engine) return
-    const mounted = engine.mount(host.current!, definitions[id]!, { state, still: !live, followPointer: live, interactive: live })
+    if (!engine || !definition) return
+    const mounted = engine.mount(host.current!, definition, {
+      ...(face && { color, material: engine.material(face.material) }), state, still: !live, followPointer: live, interactive: live })
     avatar.current = mounted
     return () => mounted.destroy()
-  }, [engine, id, live, stillState])
+  }, [engine, fingerprint, live, stillState])
 
   useEffect(() => avatar.current?.update({ state }), [state])
+
+  if (!definition) return <span aria-hidden className={cn('grid shrink-0 place-items-center rounded-full bg-accent text-muted-foreground', className)}><span className="size-1/3 rounded-full bg-current opacity-50" /></span>
 
   return <span ref={host} aria-hidden className={cn('relative block shrink-0', className)} />
 }

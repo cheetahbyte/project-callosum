@@ -23,6 +23,9 @@ var (
 )
 
 type Source interface {
+	Assistants(ctx context.Context) (runtime.AssistantsView, error)
+	AssistantChat(ctx context.Context, id string) (runtime.ConversationView, error)
+	LocalChat(ctx context.Context, req wire.LocalChatRequest) (wire.StartResponse, error)
 	ProjectThreads(ctx context.Context) (runtime.ProjectThreadsView, error)
 	Thread(ctx context.Context, id string) (runtime.ConversationView, error)
 	Conversation(ctx context.Context, id string) (wire.Snapshot, error)

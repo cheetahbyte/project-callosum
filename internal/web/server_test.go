@@ -42,6 +42,8 @@ func TestBrowserBoundary(t *testing.T) {
 		{name: "host override", method: "GET", path: "/", host: "untrusted.invalid", status: 403},
 		{name: "query", method: "GET", path: "/api/conversations/id?a=b", status: 400},
 		{name: "cross-origin list", method: "GET", path: "/api/threads", origin: "https://untrusted.invalid", status: 403},
+		{name: "cross-origin assistants", method: "GET", path: "/api/assistants", origin: "https://untrusted.invalid", status: 403},
+		{name: "assistant send without origin", method: "POST", path: "/api/assistants/" + strings.Repeat("a", 32) + "/chat", status: 403},
 		{name: "short conversation ID", method: "GET", path: "/api/threads/id", status: 400},
 		{name: "cross-origin stream", method: "GET", path: "/api/runs/id/events", origin: "https://untrusted.invalid", status: 403},
 		{name: "short run ID", method: "GET", path: "/api/runs/id/events", status: 400},

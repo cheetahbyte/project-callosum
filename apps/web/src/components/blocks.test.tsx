@@ -15,3 +15,11 @@ test('shows a notification as an update whose output opens on request', () => {
   assert.doesNotMatch(closed, /tests failed|Added to the current run/)
   assert.match(render(block, true), /&lt;b&gt;tests failed&lt;\/b&gt;/)
 })
+
+test('linked assistant project work reuses the session card without a sample project name', () => {
+  const session: Chat = { ...chat, id: 'work', title: 'Garden checks', projectId: 'garden', startedBy: 'ada', status: 'running' }
+  const markup = renderToStaticMarkup(<BlockView block={{ id: 'link', type: 'session', chatId: 'work' }} chat={chat} chats={[session]} expanded={false} onExpand={() => {}} onOpen={() => {}} />)
+  assert.match(markup, /Garden checks/)
+  assert.match(markup, /Project work/)
+  assert.doesNotMatch(markup, /project-callosum/)
+})

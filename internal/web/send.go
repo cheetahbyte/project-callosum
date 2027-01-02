@@ -29,6 +29,10 @@ func (a adapter) send(w http.ResponseWriter, r *http.Request) {
 		a.startConversation(ctx, w, r)
 		return
 	}
+	if id, ok := between(r.URL.Path, "/api/assistants/", "/chat"); ok {
+		a.sendAssistantChat(ctx, w, r, id)
+		return
+	}
 	if id, ok := between(r.URL.Path, "/api/runs/", "/steer"); ok {
 		a.steer(ctx, w, r, id)
 		return

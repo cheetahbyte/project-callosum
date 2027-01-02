@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { applyFrame, Frame, post, Refused, unclear, Thread, Threads, type Run } from './api'
-import { toBlocks, toProjects, toQuestion } from './convert'
+import { applyFrame, Assistants, Frame, messagePost, post, Refused, unclear, Thread, Threads, type Run } from './api'
+import { assistantChats, toAssistants, toBlocks, toProjects, toQuestion } from './convert'
 
 const sample = (name: string) => readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
 const frames = () => sample('events.ndjson').trim().split('\n').map(line => Frame.assert(JSON.parse(line)))
@@ -116,4 +116,61 @@ test('keeps your message when it has exactly the text of a notification', () => 
 test('keeps your message when it only quotes a notification', () => {
   const quote = `What does this mean?\n${commandEnd}`
   assert.deepEqual(shown({ prompt: quote, steering: [{ state: 'delivered', content: quote }] }), [['you', quote], ['you', quote]])
+})
+
+const assistantData = () => Assistants.assert({ version: 1, assistants: [{
+  id: 'ada', name: 'Ada', avatar: { color: '#123456' }, chat: { id: 'main', state: 'completed' },
+  work: [{ project_id: 'p', project_name: 'Garden', workspace: '/garden', conversation_id: 'coding', run_id: 'r', outcome: 'running' }],
+}] })
+
+test('reads Go assistant samples and strips local attachment paths', () => {
+  const list = Assistants.assert(JSON.parse(sample('assistants.json')))
+  const chat = Thread.assert(JSON.parse(sample('assistant-chat.json')))
+  assert.equal(list.assistants[0]!.name, 'Ada')
+  assert.equal(list.assistants[0]!.chat!.id, chat.id)
+  assert.equal(list.assistants[0]!.work![0]!.outcome, 'running')
+  assert.ok(!sample('assistant-chat.json').includes('/private/'))
+})
+
+test('maps real assistant identity and empty main chats without sample content', () => {
+  const { face, ...identity } = toAssistants(assistantData().assistants)[0]!
+  assert.deepEqual(identity, { id: 'ada', name: 'Ada', color: '#123456', done: [], memory: [] })
+  assert.ok(face?.definition.body.path)
+  const [chat] = assistantChats(Assistants.assert({ version: 1, assistants: [{ id: 'a', name: 'New', avatar: { color: '#123456' } }] }).assistants, [])
+  assert.deepEqual([chat!.id, chat!.kind, chat!.assistantId, chat!.status], ['a', 'assistant', 'a', 'idle'])
+})
+
+test('keeps main chat available while linked project work asks a question', () => {
+  const chats = assistantChats(assistantData().assistants, [], [{ id: 'q', conversation_id: 'main', coding_conversation_id: 'coding', question: 'Which day?', options: [] }])
+  assert.deepEqual(chats.map(chat => [chat.id, chat.status, chat.question?.title]), [['ada', 'idle', 'Which day?'], ['coding', 'running', 'Which day?']])
+  assert.equal(chats[1]!.startedBy, 'ada')
+  assert.equal(chats[1]!.projectId, 'p')
+})
+
+test('renders project work as existing session links and proactive reports as updates', () => {
+  const thread = Thread.assert({ version: 1, id: 'main', turns: [{
+    run_id: 'source', prompt: 'Check', answer: 'Started', steering: [], outcome: 'completed', project_work: assistantData().assistants[0]!.work,
+  }, { run_id: 'report', prompt: 'Runtime result', answer: 'Reported', steering: [], outcome: 'completed', project_session_reply: true }] })
+  const blocks = toBlocks(thread.turns)
+  assert.ok(blocks.some(block => block.type === 'session' && block.chatId === 'coding'))
+  assert.ok(blocks.some(block => block.type === 'notice' && block.text === 'Runtime result'))
+  assert.ok(!blocks.some(block => block.type === 'text' && block.from === 'you' && block.text === 'Runtime result'))
+})
+
+test('messages empty and existing assistant main chats through the assistant path, not project continuation', () => {
+  const target = { conversationId: 'ada', assistantId: 'ada', running: false }
+  const expected = { path: '/assistants/ada/chat', body: { request_id: 'request', prompt: 'Hello' } }
+  assert.deepEqual(messagePost(target, 'Hello', 'request'), expected)
+  assert.deepEqual(messagePost({ ...target, runId: 'previous' }, 'Hello', 'request'), expected)
+  assert.deepEqual(messagePost({ ...target, runId: 'live', running: true }, 'Briefly', 'steer'), { path: '/runs/live/steer', body: { request_id: 'steer', message: 'Briefly' } })
+  assert.deepEqual(messagePost({ conversationId: 'coding', runId: 'previous', running: false }, 'Next', 'request'), { path: '/continue', body: { request_id: 'request', conversation_id: 'coding', expected_run_id: 'previous', prompt: 'Next' } })
+})
+
+test('an automatic continuation replaces earlier activity for the same project conversation', () => {
+  const item = assistantData().assistants[0]!
+  const old = { ...item.work![0]!, outcome: 'completed' }
+  const latest = { ...old, run_id: 'continued', outcome: 'running' }
+  assert.deepEqual(toAssistants([{ ...item, work: [old, latest] }])[0]!.done, [])
+  const linked = assistantChats([{ ...item, work: [old, latest] }], []).filter(chat => chat.kind === 'coding')
+  assert.deepEqual(linked.map(chat => [chat.id, chat.status]), [['coding', 'running']])
 })
