@@ -6,11 +6,30 @@ type Content =
   | { type: 'diff'; patch: string }
   | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }
   | { type: 'session'; chatId: string }
+  | { type: 'delegation'; subagentIds: string[]; label?: string }
   | { type: 'changes'; paths: string[] }
   | { type: 'stopped'; text?: string }
   | { type: 'failure'; title: string; detail: string; log: string }
 
 export type Block = Content & { id: string }
+
+export type SubagentStatus = 'running' | 'done' | 'failed' | 'stopped'
+
+export type Subagent = {
+  id: string
+  parentId?: string
+  role: 'lead' | 'worker'
+  title: string
+  brief: string
+  status: SubagentStatus
+  model: string
+  tokens: number
+  elapsed: string
+  currentStep?: string
+  summary?: string
+  changedPaths?: string[]
+  blocks: Block[]
+}
 
 export type Question = {
   title: string
@@ -31,9 +50,14 @@ export type Chat = {
   queue: string[]
   blocks: Block[]
   older?: Block[]
+  branch?: string
+  diffStat?: { added: number; removed: number }
+  sideChats?: { id: string; title: string; preview: string }[]
+  subagents?: Subagent[]
 }
 
-type Sample = Omit<Chat, 'blocks'> & { blocks: Content[] }
+type SampleSubagent = Omit<Subagent, 'blocks'> & { blocks: Content[] }
+type Sample = Omit<Chat, 'blocks' | 'subagents'> & { blocks: Content[]; subagents?: SampleSubagent[] }
 
 export type Assistant = {
   id: string
@@ -142,6 +166,144 @@ const longChat: Content[] = Array.from({ length: 150 }, (_, index): Content[] =>
   ]
 }).flat()
 
+const backoffPatch = `diff --git a/internal/retry/wait.go b/internal/retry/wait.go
+--- a/internal/retry/wait.go
++++ b/internal/retry/wait.go
+@@ -12,7 +12,11 @@ func Wait(ctx context.Context, attempt int) error {
+-	delay := baseDelay << attempt
++	delay := min(baseDelay<<attempt, maxDelay)
++	jitter := time.Duration(rand.Int64N(int64(delay / 4)))
+ 	timer := time.NewTimer(delay + jitter)
+ 	defer timer.Stop()
+`
+
+const retrySubagents: SampleSubagent[] = [
+  {
+    id: 'sub-audit',
+    role: 'worker',
+    title: 'Audit avatar upload callers',
+    brief: 'Find every caller of avatar.Client.Upload and check whether any caller wraps errors or assumes a single HTTP attempt.',
+    status: 'done',
+    model: 'Haiku 5.5',
+    tokens: 8420,
+    elapsed: '14s',
+    summary: 'Found 2 call sites (HTTP handler and nightly repair job). Neither retries on its own; both expect context cancellation to stop immediately.',
+    blocks: [
+      { type: 'work', label: 'Searched 18 files', steps: ['grep "Upload(" internal/', 'read internal/http/avatar.go', 'read internal/jobs/repair.go', 'read internal/avatar/client.go'] },
+      { type: 'text', from: 'assistant', text: 'Only two callers invoke `Client.Upload`:\n\n1. `internal/http/avatar.go:88` — user upload endpoint, 15s request timeout\n2. `internal/jobs/repair.go:41` — nightly restore job, passes background context\n\nNeither caller wraps `Upload` in its own retry loop, so retrying inside `Upload` is safe and will not multiply attempts.' },
+    ],
+  },
+  {
+    id: 'sub-retry-lead',
+    role: 'lead',
+    title: 'Implement timeout retry & backoff',
+    brief: 'Add bounded retry for timeout errors in internal/avatar/upload.go, add jittered backoff in internal/retry/wait.go, and verify with a test that fails without the fix.',
+    status: 'running',
+    model: 'Opus 5.6',
+    tokens: 21640,
+    elapsed: '48s',
+    currentStep: 'Waiting on timeout injection test worker',
+    changedPaths: ['internal/avatar/upload.go', 'internal/retry/wait.go'],
+    blocks: [
+      { type: 'work', label: 'Read 3 files', steps: ['internal/avatar/upload.go', 'internal/avatar/client.go', 'internal/retry/wait.go'] },
+      { type: 'text', from: 'assistant', text: 'I updated `Upload` to retry only on `isTimeout(err)` up to `maxAttempts`, and delegated the backoff jitter and timeout test to two workers.' },
+      { type: 'diff', patch: uploadPatch },
+      { type: 'command', command: 'go test ./internal/avatar -count=1', status: 'running', note: 'Running' },
+    ],
+  },
+  {
+    id: 'sub-backoff',
+    parentId: 'sub-retry-lead',
+    role: 'worker',
+    title: 'Add exponential backoff jitter',
+    brief: 'Cap exponential backoff in internal/retry/wait.go at maxDelay and add up to 25% random jitter.',
+    status: 'done',
+    model: 'Sonnet 5.6',
+    tokens: 11280,
+    elapsed: '22s',
+    summary: 'Capped backoff at maxDelay and added 25% jitter in internal/retry/wait.go. Existing retry tests pass.',
+    changedPaths: ['internal/retry/wait.go'],
+    blocks: [
+      { type: 'work', label: 'Read 2 files', steps: ['internal/retry/wait.go', 'internal/retry/wait_test.go'] },
+      { type: 'diff', patch: backoffPatch },
+      { type: 'command', command: 'go test ./internal/retry', status: 'passed', note: 'Passed in 0.6s' },
+      { type: 'text', from: 'assistant', text: 'Backoff now caps at `maxDelay` with up to 25% jitter and respects `ctx.Done()` immediately.' },
+    ],
+  },
+  {
+    id: 'sub-tests',
+    parentId: 'sub-retry-lead',
+    role: 'worker',
+    title: 'Write timeout injection test',
+    brief: 'Add a table-driven test in internal/avatar/upload_test.go that fails on timeout without retry, succeeds on the 2nd attempt with retry, and does not retry 400 validation errors.',
+    status: 'running',
+    model: 'Sonnet 5.6',
+    tokens: 9810,
+    elapsed: '19s',
+    currentStep: 'Running go test ./internal/avatar -run TestUploadRetryTimeout',
+    changedPaths: ['internal/avatar/upload_test.go'],
+    blocks: [
+      { type: 'work', label: 'Read 2 files', steps: ['internal/avatar/upload_test.go', 'internal/avatar/upload.go'] },
+      { type: 'text', from: 'assistant', text: 'Added `TestUploadRetryTimeout` with a fake transport that times out twice then returns 200, plus a 400 case that asserts a single attempt.' },
+      { type: 'command', command: 'go test ./internal/avatar -run TestUploadRetryTimeout -v', status: 'running', note: 'Running' },
+    ],
+  },
+  {
+    id: 'sub-metrics',
+    role: 'worker',
+    title: 'Verify Prometheus retry counter',
+    brief: 'Check whether avatar_upload_retries_total is exported and covered by the metrics registry test.',
+    status: 'failed',
+    model: 'Haiku 5.5',
+    tokens: 4120,
+    elapsed: '11s',
+    summary: 'Failed: metrics test requires CALLOSUM_METRICS=1 or a registered test collector.',
+    blocks: [
+      { type: 'work', label: 'Read 2 files', steps: ['internal/metrics/avatar.go', 'internal/metrics/registry_test.go'] },
+      { type: 'command', command: 'go test ./internal/metrics -run TestAvatarRetries', status: 'unfinished', note: 'Exit code 1' },
+      {
+        type: 'failure',
+        title: 'Test registry returned nil collector',
+        detail: 'avatar_upload_retries_total is not registered unless InitRegistry() runs in TestMain.',
+        log: '--- FAIL: TestAvatarRetries (0.01s)\n    registry_test.go:42: metric "avatar_upload_retries_total" not found in default gatherer',
+      },
+    ],
+  },
+]
+
+const contextSubagents: SampleSubagent[] = [
+  {
+    id: 'sub-ctx-code',
+    role: 'worker',
+    title: 'Inspect context threshold logic',
+    brief: 'Read internal/session/context.go and internal/session/summary.go to extract the exact threshold percentages and preserved tail count.',
+    status: 'done',
+    model: 'Haiku 5.5',
+    tokens: 5340,
+    elapsed: '8s',
+    summary: 'Pre-turn summary triggers at 80% of limit; mid-turn tool masking triggers at 95%; last 6 messages are always kept verbatim.',
+    blocks: [
+      { type: 'work', label: 'Read 2 files', steps: ['internal/session/context.go', 'internal/session/summary.go'] },
+      { type: 'text', from: 'assistant', text: 'Confirmed: `NeedsSummary()` checks `Used() > Limit()*8/10`, mid-turn masking triggers at `95%`, and `keepTail = 6`.' },
+    ],
+  },
+  {
+    id: 'sub-ctx-docs',
+    role: 'worker',
+    title: 'Cross-check architecture docs',
+    brief: 'Verify docs/architecture.md matches the implementation in internal/session/.',
+    status: 'done',
+    model: 'Haiku 5.5',
+    tokens: 3190,
+    elapsed: '6s',
+    summary: 'Architecture docs match the 80%/95% thresholds and 6-message tail.',
+    blocks: [
+      { type: 'work', label: 'Read 1 file', steps: ['docs/architecture.md'] },
+      { type: 'text', from: 'assistant', text: 'No drift found between `docs/architecture.md` and `internal/session/context.go`.' },
+    ],
+  },
+]
+
 const samples: Sample[] = [
   {
     id: 'crumble',
@@ -193,10 +355,16 @@ const samples: Sample[] = [
     startedBy: 'crumble',
     status: 'running',
     queue: [],
+    branch: 'fix/avatar-retry',
+    diffStat: { added: 42, removed: 6 },
+    sideChats: [{ id: 'side-timeout', title: 'Clarify retry timeout budget', preview: 'Keep total retry window under 12s so HTTP callers stay inside their 15s deadline.' }],
+    subagents: retrySubagents,
     blocks: [
       { type: 'text', from: 'you', text: 'Avatar uploads give up after one slow response. Make them retry, and add a test that fails without the fix.' },
       { type: 'work', label: 'Read 4 files', steps: ['internal/avatar/upload.go', 'internal/avatar/upload_test.go', 'internal/avatar/client.go', 'internal/retry/wait.go'] },
-      { type: 'text', from: 'assistant', text: "`Upload` returns on the first error, whatever it is. I'll retry timeouts only, so a rejected file still fails right away." },
+      { type: 'delegation', label: 'Delegated caller audit and metrics check', subagentIds: ['sub-audit', 'sub-metrics'] },
+      { type: 'text', from: 'assistant', text: "`Upload` returns on the first error, whatever it is. I'll retry timeouts only, so a rejected file still fails right away. I delegated the retry implementation, backoff jitter, and timeout test in parallel." },
+      { type: 'delegation', label: 'Delegated retry implementation', subagentIds: ['sub-retry-lead', 'sub-backoff', 'sub-tests'] },
       { type: 'diff', patch: uploadPatch },
       { type: 'text', from: 'assistant', text: "The new test failed before this change, as it should. Now I'm running it with the fix." },
       { type: 'command', command: 'go test ./internal/avatar', status: 'running', note: '' },
@@ -209,8 +377,12 @@ const samples: Sample[] = [
     projectId: 'callosum',
     status: 'idle',
     queue: [],
+    branch: 'main',
+    diffStat: { added: 0, removed: 0 },
+    subagents: contextSubagents,
     blocks: [
       { type: 'text', from: 'you', text: 'How do we decide when to summarize a long conversation?' },
+      { type: 'delegation', label: 'Delegated codebase & docs check', subagentIds: ['sub-ctx-code', 'sub-ctx-docs'] },
       { type: 'work', label: 'Read 3 files', steps: ['internal/session/context.go', 'internal/session/summary.go', 'docs/architecture.md'] },
       {
         type: 'text',
@@ -305,7 +477,11 @@ export const pageSize = 60
 
 export const initialChats: Chat[] = samples.map(chat => {
   const blocks = chat.blocks.map((block, index): Block => ({ ...block, id: `${chat.id}-${index}` }))
-  return { ...chat, blocks: blocks.slice(-pageSize), older: blocks.slice(0, -pageSize) }
+  const subagents = chat.subagents?.map((sub): Subagent => ({
+    ...sub,
+    blocks: sub.blocks.map((block, index): Block => ({ ...block, id: `${sub.id}-${index}` })),
+  }))
+  return { ...chat, blocks: blocks.slice(-pageSize), older: blocks.slice(0, -pageSize), subagents }
 })
 
 export const replies = [

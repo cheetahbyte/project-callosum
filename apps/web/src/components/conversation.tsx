@@ -21,6 +21,7 @@ const followDistance = 60
 function estimate(row: Row) {
   if (row.type !== 'block') return 44
   if (row.block.type === 'diff') return 420
+  if (row.block.type === 'delegation') return 120
   if (row.block.type === 'text') return 70 + Math.ceil(row.block.text.length / 90) * 26
   return 42
 }
@@ -29,7 +30,19 @@ function yours(block: Block, loaded: boolean): Sent[] {
   return block.type === 'text' && block.from === 'you' ? [{ id: block.id, text: block.text, loaded }] : []
 }
 
-export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
+export function Conversation({
+  chat,
+  store,
+  selectedSubagentId,
+  onInspectSubagent,
+  aboveComposer,
+}: {
+  chat: Chat
+  store: Store
+  selectedSubagentId?: string | null
+  onInspectSubagent?: (id: string | null) => void
+  aboveComposer?: React.ReactNode
+}) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const lastTop = useRef(0)
@@ -142,6 +155,8 @@ export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
                         onExpand={open => setExpanded(all => ({ ...all, [row.id]: open }))}
                         onOpen={store.open}
                         onResume={store.sample ? () => store.resume(chat.id) : undefined}
+                        selectedSubagentId={selectedSubagentId}
+                        onInspectSubagent={onInspectSubagent}
                       />
                     )}
                     {row.type === 'waiting' && <div className="mt-6 flex items-center gap-2.5 text-sm text-muted-foreground"><Spinner />{store.stopping ? 'Stopping' : 'Working'}</div>}
@@ -152,6 +167,7 @@ export function Conversation({ chat, store }: { chat: Chat; store: Store }) {
           </div>
         </div>
       </div>
+      {aboveComposer}
       <div className="relative mx-auto w-full max-w-[808px] px-5 pb-7 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-background before:to-transparent">
         {!store.online && (
           <div role="status" className="relative flex items-center gap-4 px-4 pb-3">

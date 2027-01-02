@@ -7,7 +7,7 @@ type Stream = { words: string[]; next: number; timer: number }
 export function useMock() {
   const [chats, setChats] = useState(initialChats)
   const [projects, setProjects] = useState(initialProjects)
-  const [selected, open] = useSelected('crumble')
+  const [selected, open] = useSelected('retry')
   const [lastSeen, setLastSeen] = useState<Chat[]>()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, ModelChoice>>({})
@@ -123,9 +123,34 @@ export function useMock() {
   }, [stream, update])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => resume('retry'), 9000)
-    pending.current.set('retry', timer)
-    return () => clearTimeout(timer)
+    let ticks = 0
+    const steps = [
+      'Running go test ./internal/avatar -run TestUploadRetryTimeout',
+      'Verifying 2nd attempt succeeds after transient timeout',
+      'Checking 400 validation errors fail without retrying',
+      'Waiting for timeout injection assertions to complete',
+    ]
+    const timer = window.setInterval(() => {
+      ticks += 1
+      setChats(all => all.map(chat => {
+        if (chat.id !== 'retry' || chat.status !== 'running' || !chat.subagents) return chat
+        return {
+          ...chat,
+          subagents: chat.subagents.map(sub => {
+            if (sub.status !== 'running') return sub
+            const seconds = (sub.id === 'sub-retry-lead' ? 48 : 19) + ticks * 3
+            const elapsed = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+            return {
+              ...sub,
+              tokens: sub.tokens + (sub.id === 'sub-retry-lead' ? 140 : 210),
+              elapsed,
+              currentStep: sub.id === 'sub-tests' ? steps[ticks % steps.length] : sub.currentStep,
+            }
+          }),
+        }
+      }))
+    }, 3000)
+    return () => clearInterval(timer)
   }, [])
 
   const answer = useCallback((id: string, text: string) => {
