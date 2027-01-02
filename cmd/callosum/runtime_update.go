@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/dirwatch"
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 )
 
@@ -100,18 +101,87 @@ func (img *installedRuntime) validReplacement(info os.FileInfo) bool {
 	return err == nil && digest != img.digest
 }
 
+type updateWaiter struct {
+	img       *installedRuntime
+	h         *hosted.Host
+	stop      context.CancelFunc
+	pollTick  *time.Ticker
+	retryTick *time.Ticker
+}
+
+func (w *updateWaiter) close() {
+	if w.pollTick != nil {
+		w.pollTick.Stop()
+	}
+	if w.retryTick != nil {
+		w.retryTick.Stop()
+	}
+}
+
+func (w *updateWaiter) enablePoll() <-chan time.Time {
+	if w.pollTick == nil {
+		w.pollTick = time.NewTicker(3 * time.Second)
+	}
+	return w.pollTick.C
+}
+
+func (w *updateWaiter) check() (bool, <-chan time.Time) {
+	replaced := w.img.replaced()
+	if w.h.PrepareUpdate(replaced) {
+		w.stop()
+		return true, nil
+	}
+	if replaced && w.retryTick == nil && w.pollTick == nil {
+		w.retryTick = time.NewTicker(250 * time.Millisecond)
+	} else if !replaced && w.retryTick != nil {
+		w.retryTick.Stop()
+		w.retryTick = nil
+	}
+	if w.retryTick != nil {
+		return false, w.retryTick.C
+	}
+	return false, nil
+}
+
 func (img *installedRuntime) wait(ctx context.Context, h *hosted.Host, served <-chan error, stop context.CancelFunc) (bool, error) {
-	tick := time.NewTicker(3 * time.Second)
-	defer tick.Stop()
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	w := &updateWaiter{img: img, h: h, stop: stop}
+	defer w.close()
+	var changes <-chan struct{}
+	var poll <-chan time.Time
+	if img != nil {
+		var ok bool
+		changes, ok = dirwatch.Watch(watchCtx, filepath.Dir(img.path))
+		if !ok {
+			poll = w.enablePoll()
+		}
+	}
+	ready, retry := w.check()
+	if ready {
+		return true, <-served
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return false, <-served
 		case err := <-served:
 			return false, err
-		case <-tick.C:
-			if h.PrepareUpdate(img.replaced()) {
-				stop()
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+				poll = w.enablePoll()
+				continue
+			}
+			if ready, retry = w.check(); ready {
+				return true, <-served
+			}
+		case <-retry:
+			if ready, retry = w.check(); ready {
+				return true, <-served
+			}
+		case <-poll:
+			if ready, retry = w.check(); ready {
 				return true, <-served
 			}
 		}

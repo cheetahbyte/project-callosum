@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"sync"
@@ -452,8 +453,8 @@ func (h *Host) release(r *run) {
 
 func (h *Host) retire(r *run) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.active--
+	idle := h.active == 0 && h.working == 0
 	h.notifyListLocked()
 	h.ended = append(h.ended, r)
 	for len(h.ended) > h.opts.RetainRuns {
@@ -467,6 +468,10 @@ func (h *Host) retire(r *run) {
 		if h.requests[old.receiptKey] == old {
 			delete(h.requests, old.receiptKey)
 		}
+	}
+	h.mu.Unlock()
+	if idle && h.opts.Runtime != nil {
+		debug.FreeOSMemory()
 	}
 }
 

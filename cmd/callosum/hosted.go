@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	goruntime "runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -186,7 +188,17 @@ func socketPath(rt *runtime.Runtime, flag string) (string, error) {
 
 // serveHost serves a durable host for this workspace in the foreground
 // until an interrupt or SIGTERM, then shuts it down.
+func limitHostRuntime() {
+	if os.Getenv("GOMAXPROCS") == "" {
+		goruntime.GOMAXPROCS(2)
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
+}
+
 func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer) int {
+	limitHostRuntime()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	image := runningImage()
@@ -235,6 +247,7 @@ func runHost(ctx context.Context, rt *runtime.Runtime, path string, remoteCfg *h
 	case ctx.Err() == nil:
 		_, _ = fmt.Fprintln(errOut, "callosum: the host does not answer on its own socket:", err)
 	}
+	debug.FreeOSMemory()
 	restart, serveErr := image.wait(ctx, h, served, cancelHost)
 	if serveErr != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: host failed:", serveErr)

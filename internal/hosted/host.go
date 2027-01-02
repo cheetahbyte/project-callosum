@@ -76,7 +76,7 @@ func (o Options) withDefaults() (Options, error) {
 	o.MaxActive = orDefault(o.MaxActive, 8)
 	o.RetainEvents = orDefault(o.RetainEvents, 512)
 	o.RetainBytes = orDefault(o.RetainBytes, 256<<10)
-	o.RetainRuns = orDefault(o.RetainRuns, 32)
+	o.RetainRuns = orDefault(o.RetainRuns, 8)
 	o.WriteTimeout = orDefault(o.WriteTimeout, 10*time.Second)
 	if o.MaxTimeout > 0 && o.DefaultTimeout > o.MaxTimeout {
 		return o, errors.New("hosted: the default timeout exceeds the maximum timeout")
