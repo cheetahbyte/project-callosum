@@ -144,7 +144,7 @@ export function Conversation({
                   <div key={item.key} data-index={item.index} ref={virtualizer.measureElement} className="flex flex-col">
                     {row.type === 'starter' && starter && (
                       <button onClick={() => store.open(starter.id)} className="mb-2 flex items-center gap-1.5 self-end text-xs text-muted-foreground hover:text-foreground">
-                        <Face id={starter.id} className="size-5" />
+                        <Face assistant={starter} className="size-5" />
                         From {starter.name}
                       </button>
                     )}
@@ -190,7 +190,7 @@ export function Conversation({
         ))}
         {store.notice && <p role="alert" className="relative px-4 pb-3 text-sm text-destructive">{store.notice}</p>}
         {chat.question ? (
-          <QuestionCard question={chat.question} assistantId={chat.assistantId} disabled={!store.online || store.busy} onAnswer={text => store.answer(chat.id, text)} />
+          <QuestionCard question={chat.question} assistant={store.assistants.find(item => item.id === chat.assistantId)} disabled={!store.online || store.busy} onAnswer={text => store.answer(chat.id, text)} />
         ) : (
           <Composer
             value={store.drafts[chat.id] ?? ''}

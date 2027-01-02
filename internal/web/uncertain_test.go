@@ -21,6 +21,17 @@ import (
 )
 
 func TestUncertainDispatchIsSentOnce(t *testing.T) {
+	for _, assistant := range []bool{false, true} {
+		name := "conversation"
+		if assistant {
+			name = "assistant"
+		}
+		t.Run(name, func(t *testing.T) { uncertainDispatch(t, assistant) })
+	}
+}
+
+func uncertainDispatch(t *testing.T, assistant bool) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "web-sock-") //nolint:usetesting // A Unix socket path on macOS is limited to 103 bytes.
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +48,11 @@ func TestUncertainDispatchIsSentOnce(t *testing.T) {
 		ReadHeaderTimeout: time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
 		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost || r.URL.Path != "/v1/runs" || r.Header.Get("Authorization") != "" {
+			endpoint := "/v1/runs"
+			if assistant {
+				endpoint = "/v1/local-chats"
+			}
+			if r.Method != http.MethodPost || r.URL.Path != endpoint || r.Header.Get("Authorization") != "" {
 				t.Error("adapter did not issue just a hosted start without browser credentials")
 			}
 			requests.Add(1)
@@ -55,7 +70,12 @@ func TestUncertainDispatchIsSentOnce(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close(); _ = srv.Wait() })
 	for _, media := range []string{"application/x-www-form-urlencoded", wire.ContentJSON} {
 		body := `{"request_id":"dispatch","conversation_id":"` + strings.Repeat("a", 32) + `","expected_run_id":"` + strings.Repeat("b", 32) + `","prompt":"synthetic message"}`
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL()+"/api/continue", strings.NewReader(body))
+		path := "/api/continue"
+		if assistant {
+			path = "/api/assistants/" + strings.Repeat("a", 32) + "/chat"
+			body = `{"request_id":"dispatch","prompt":"synthetic message"}`
+		}
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL()+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}

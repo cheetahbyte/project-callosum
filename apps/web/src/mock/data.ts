@@ -60,6 +60,7 @@ type SampleSubagent = Omit<Subagent, 'blocks'> & { blocks: Content[] }
 type Sample = Omit<Chat, 'blocks' | 'subagents'> & { blocks: Content[]; subagents?: SampleSubagent[] }
 
 export type Assistant = {
+  face?: { definition: import('@orbiq-one/bot-mascot/mount').AvatarDefinition; material?: string }
   id: string
   name: string
   color: string

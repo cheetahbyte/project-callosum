@@ -25,6 +25,9 @@ set `Origin` to `Server.URL()` and `Content-Type: application/json`.
 
 | Request | Successful JSON response |
 | --- | --- |
+| `GET /api/assistants` | `runtime.AssistantsView`, including optional `chat` summary and linked `work` |
+| `GET /api/assistants/{assistant_id}/chat` | `runtime.ConversationView` for its persistent main chat; empty `id` and `turns: []` before its first message |
+| `POST /api/assistants/{assistant_id}/chat` with `request_id`, `prompt` | `wire.StartResponse`; text-only, questions enabled, 201 for new work or 200 for a receipt |
 | `GET /api/info` | The server's `pid`, `data_dir` and `started` time |
 | `GET /api/conversations/{conversation_id}` | `wire.Snapshot`; its `run_id` is the revision |
 | `POST /api/continue` with `conversation_id`, `expected_run_id`, `request_id`, `prompt` | `wire.StartResponse`, 201 for new work or 200 for a receipt |
@@ -40,3 +43,9 @@ shared Go API is `client.Client.Conversation(ctx, id)` and
 `client.Client.Start(ctx, wire.StartRequest{ConversationID: id, ExpectedRunID: revision, ...})`.
 `TestBrowserContinuesHostedConversationAndReconnects` proves HTTP and Unix client
 interoperability against one durable host and a synthetic loopback provider.
+
+## Existing assistants
+
+Assistant reads use the durable runtime directly and never launch a host. Main chats stay out of project conversation lists. The assistant list includes its main-chat summary and saved project-work links, so the existing sidebar and activity panel can observe work started by another local client. Questions from that work name both the main and coding conversations; answering either view settles the same durable question.
+
+Sending uses the existing local hosted chat path, not an ordinary project continuation. The adapter finds a discoverable host still retaining the assistant's latest turn; otherwise it starts a host in the data directory. Assistant identity and private workspace selection stay in the runtime. No browser-supplied workspace, attachments, model selection, or management action is accepted. Main-chat attachment paths are stripped just as for project threads. Existing stream, steer, cancel, and question endpoints also apply to owned assistant runs. Project work and proactive reporting not registered as hosted runs remain readable by polling and may report `not_owner` for live controls. Use the main assistant to direct that work.
