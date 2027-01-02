@@ -66,7 +66,7 @@ export function toProjects(threads: Threads) {
   const all = [...projects.values()]
   return all.map(({ id, name, path }): Project => {
     const shared = all.some(other => other.id !== id && other.name === name)
-    return { id, name, detail: shared ? path?.split('/').slice(-3, -1).join('/') : undefined }
+    return { id, name, worktrees: !id.startsWith('dir-'), detail: shared ? path?.split('/').slice(-3, -1).join('/') : undefined }
   })
 }
 

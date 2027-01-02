@@ -83,7 +83,7 @@ Diffs and commands matter most to the design. They need a deliberate backend cha
 
 Start the checkout's host if none is running, then send. A failed start sends nothing and says so.
 
-Send, steer, stop, answer questions and start a chat in a listed project. Assistants, the model picker, queued messages and new worktrees come later. Each request has an ID, so a resend starts nothing twice. An unclear result is shown as unclear and is never retried automatically.
+Send, steer, stop, answer questions and start a chat in a listed project, optionally in a new worktree. Assistants, the model picker and queued messages come later. Each request has an ID, so a resend starts nothing twice. An unclear result is shown as unclear and is never retried automatically.
 
 ## Decisions
 

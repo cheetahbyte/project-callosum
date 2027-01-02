@@ -179,3 +179,43 @@ func TestBrowserAnswersAQuestion(t *testing.T) {
 	collectAll(ctx, t, at.c, sent.Run.RunID, client.Latest())
 	e.wantModelRequests(3)
 }
+
+func TestBrowserStartsAWorktreeBesideBusyWork(t *testing.T) {
+	ctx := testCtx(t)
+	gate := make(chan struct{})
+	e := newDurableEnv(t, func(n int, s *somaSession) {
+		s.start()
+		if n > 0 || s.wait(gate) {
+			s.answer("Answer.")
+		}
+	})
+	at := checkouts(t, e, 1)[0]
+	codingRepo(t, at.env.workspace)
+	if _, err := at.env.runtime(runtime.Seams{}).CreateProject(ctx, "project"); err != nil {
+		t.Fatal(err)
+	}
+	busy := start(ctx, t, at.c, "first", "keep working")
+	b := browser(t, web.Local(e.dataDir, nil))
+	list := browserCall[runtime.ProjectThreadsView](t, b, http.MethodGet, "/api/threads", nil, http.StatusOK)
+	next := map[string]any{"request_id": "here", "project_id": list.Threads[0].ProjectID, "prompt": "something else"}
+	refused := browserCall[wire.ErrorResponse](t, b, http.MethodPost, "/api/start", next, http.StatusConflict)
+	if refused.Error.Code != wire.CodeConversationBusy || !strings.Contains(refused.Error.Message, "using the workspace") {
+		t.Errorf("busy folder = %+v", refused.Error)
+	}
+	next["request_id"], next["worktree"] = "apart", true
+	apart := browserCall[wire.StartResponse](t, b, http.MethodPost, "/api/start", next, http.StatusCreated)
+	collectAll(ctx, t, at.c, apart.Run.RunID, client.Latest())
+	again := browserCall[wire.StartResponse](t, b, http.MethodPost, "/api/start", next, http.StatusOK)
+	if !again.Duplicate || again.Run.RunID != apart.Run.RunID {
+		t.Errorf("repeated start = %+v, want run %s", again, apart.Run.RunID)
+	}
+	if apart.Run.Workspace == "" || apart.Run.Workspace == at.env.workspace {
+		t.Errorf("new worktree = %q", apart.Run.Workspace)
+	}
+	if still, err := at.c.Snapshot(ctx, busy.RunID); err != nil || still.Status != wire.StatusActive {
+		t.Errorf("first run = %+v, %v; want it still working", still, err)
+	}
+	release(ctx, t, gate)
+	collectAll(ctx, t, at.c, busy.RunID, client.Latest())
+	e.wantModelRequests(2)
+}

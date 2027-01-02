@@ -8,6 +8,7 @@ import type { Store } from '@/store'
 export function NewChat({ projectId, store }: { projectId?: string; store: Store }) {
   const [target, setTarget] = useState(projectId)
   const selected = target ?? (store.sample ? '' : store.projects[0]?.id ?? '')
+  const [separate, setSeparate] = useState(false)
   const project = store.projects.find(item => item.id === selected)
   const ready = store.online && (store.sample || !!project)
   return (
@@ -19,7 +20,7 @@ export function NewChat({ projectId, store }: { projectId?: string; store: Store
           autoFocus
           value={store.drafts.new ?? ''}
           onChange={text => store.setDraft('new', text)}
-          onSend={text => store.create(text, project?.id)}
+          onSend={text => store.create(text, project?.id, !!project?.worktrees && separate)}
           choice={store.choices.new ?? {}}
           onChoose={store.sample ? choice => store.choose('new', choice) : undefined}
           disabled={!ready}
@@ -27,8 +28,9 @@ export function NewChat({ projectId, store }: { projectId?: string; store: Store
           placeholder={!store.online ? `${store.host} is offline` : ready ? 'Describe a task' : 'Run callosum in a project folder first'}
         />
         {store.notice && <p role="alert" className="mt-3 px-3 text-sm text-destructive">{store.notice}</p>}
-        {ready && <DropdownMenu>
-          <DropdownMenuTrigger className="mt-3 ml-3 flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+        {ready && <div className="mt-3 ml-3 flex flex-wrap gap-x-5 gap-y-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
             {project ? `In ${project.name}` : 'Not in a project'}
             {project?.detail && <span className="text-muted-foreground/70">{project.detail}</span>}
             <ChevronDownIcon className="size-3.5" />
@@ -39,7 +41,20 @@ export function NewChat({ projectId, store }: { projectId?: string; store: Store
               {store.projects.map(item => <DropdownMenuRadioItem key={item.id} value={item.id}>{item.name}{item.detail && <span className="truncate text-muted-foreground">{item.detail}</span>}</DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
+        </DropdownMenu>
+        {project?.worktrees && <DropdownMenu>
+          <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+            {separate ? 'New worktree' : 'Project folder'}
+            <ChevronDownIcon className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuRadioGroup value={separate ? 'new' : 'here'} onValueChange={value => setSeparate(value === 'new')}>
+              <DropdownMenuRadioItem value="here"><span>Project folder<span className="block text-xs text-muted-foreground">One agent at a time</span></span></DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="new"><span>New worktree<span className="block text-xs text-muted-foreground">A separate copy, alongside other agents</span></span></DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
         </DropdownMenu>}
+        </div>}
       </div>
     </div>
   )

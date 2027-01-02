@@ -28,7 +28,7 @@ set `Origin` to `Server.URL()` and `Content-Type: application/json`.
 | `GET /api/info` | The server's `pid`, `data_dir` and `started` time |
 | `GET /api/conversations/{conversation_id}` | `wire.Snapshot`; its `run_id` is the revision |
 | `POST /api/continue` with `conversation_id`, `expected_run_id`, `request_id`, `prompt` | `wire.StartResponse`, 201 for new work or 200 for a receipt |
-| `POST /api/start` with `project_id`, `request_id`, `prompt` | `wire.StartResponse` for a new conversation in a listed project |
+| `POST /api/start` with `project_id`, `request_id`, `prompt` and optionally `worktree` | `wire.StartResponse` for a new conversation in a listed project. `worktree: true` starts it in a new worktree, which needs a registered project |
 | `POST /api/runs/{run_id}/steer` with `request_id`, `message` | `wire.SteerResponse` |
 | `POST /api/runs/{run_id}/cancel` with `{}` | `wire.Snapshot` |
 | `GET /api/questions` | `runtime.UserQuestionsView`, the questions waiting for an answer |

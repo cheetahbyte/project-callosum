@@ -76,6 +76,7 @@ func (a adapter) startConversation(ctx context.Context, w http.ResponseWriter, r
 		ProjectID string `json:"project_id"`
 		Prompt    string `json:"prompt"`
 		RequestID string `json:"request_id"`
+		Worktree  bool   `json:"worktree"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -91,7 +92,7 @@ func (a adapter) startConversation(ctx context.Context, w http.ResponseWriter, r
 	}
 	for _, item := range view.Threads {
 		if item.ProjectID == body.ProjectID && item.ProjectPath != "" {
-			a.dispatch(ctx, w, wire.StartRequest{Workspace: item.ProjectPath, Prompt: body.Prompt, RequestID: body.RequestID, Questions: true})
+			a.dispatch(ctx, w, wire.StartRequest{Workspace: item.ProjectPath, Prompt: body.Prompt, RequestID: body.RequestID, Worktree: body.Worktree, Questions: true})
 			return
 		}
 	}

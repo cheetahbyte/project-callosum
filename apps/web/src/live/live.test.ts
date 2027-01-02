@@ -17,7 +17,8 @@ test('keeps projects with the same name apart', () => {
   const { threads } = Threads.assert(JSON.parse(sample('threads.json')))
   const [first] = threads
   const all = [first!, { ...first!, project_id: 'dir-other', project_path: '/home/me/forks/callosum' }, first!, { ...first!, project: '', project_id: undefined }]
-  assert.deepEqual(toProjects(all), [{ id: 'dir-callosum', name: 'callosum', detail: '/work' }, { id: 'dir-other', name: 'callosum', detail: 'me/forks' }])
+  assert.deepEqual(toProjects(all), [{ id: 'dir-callosum', name: 'callosum', worktrees: false, detail: '/work' }, { id: 'dir-other', name: 'callosum', worktrees: false, detail: 'me/forks' }])
+  assert.equal(toProjects([{ ...first!, project_id: 'c9' }])[0]?.worktrees, true)
   assert.deepEqual(toProjects(threads).map(project => project.detail), [undefined, undefined])
 })
 
