@@ -46,7 +46,7 @@ func webCommand(args []string, out, errOut io.Writer) int {
 	default:
 		page := cli.Serve.Page
 		if page == "" {
-			page = filepath.Join(home, "web")
+			page = webPage(home)
 		}
 		err = serveWeb(ctx, web.Options{Address: cli.Serve.Listen, DataDir: home, Page: page}, out)
 	}
@@ -65,6 +65,18 @@ func webHome() (string, error) {
 	return canonicalPath(dir)
 }
 
+func webPage(home string) string {
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			page := filepath.Join(filepath.Dir(exe), "..", "share", "callosum", "web")
+			if _, err = os.Stat(filepath.Join(page, "index.html")); err == nil {
+				return page
+			}
+		}
+	}
+	return filepath.Join(home, "web")
+}
+
 func serveWeb(ctx context.Context, opts web.Options, out io.Writer) error {
 	s, err := web.Listen(ctx, opts)
 	if err != nil {
@@ -75,7 +87,7 @@ func serveWeb(ctx context.Context, opts web.Options, out io.Writer) error {
 }
 
 func openWeb(ctx context.Context, home string, out io.Writer) error {
-	if _, err := os.Stat(filepath.Join(home, "web", "index.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(webPage(home), "index.html")); err != nil {
 		return errors.New("the web page is not installed; run scripts/install-web.sh in the Callosum repository")
 	}
 	url := "http://" + webAddress
