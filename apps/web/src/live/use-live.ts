@@ -59,7 +59,7 @@ export function useLive(): Store {
   const list = useQuery({ queryKey: ['threads'], queryFn: ({ signal }) => getThreads(signal), refetchInterval: every, retry })
   const roster = useQuery({ queryKey: ['assistants'], queryFn: ({ signal }) => getAssistants(signal), refetchInterval: every, retry })
   const assistant = roster.data?.assistants.find(item => item.id === selected || item.chat?.id === selected)
-  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => assistant ? getAssistantChat(assistant.id, signal) : getThread(selected, signal), refetchInterval: every, enabled: !!roster.data && !!selected && selected !== 'new' && !selected.startsWith('new/'), retry })
+  const thread = useQuery({ queryKey: ['thread', selected], queryFn: ({ signal }) => assistant ? getAssistantChat(assistant.id, signal) : getThread(selected, signal), refetchInterval: every, enabled: !!roster.data && !!selected && selected !== 'settings' && selected !== 'new' && !selected.startsWith('new/'), retry })
   const asked = useQuery({ queryKey: ['questions'], queryFn: ({ signal }) => getQuestions(signal), refetchInterval: every, retry })
   const catalogQuery = useQuery({ queryKey: ['models'], queryFn: ({ signal }) => getModels(signal), staleTime: 60_000, retry })
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -124,6 +124,7 @@ export function useLive(): Store {
     const open = {
       status: running ? 'running' : last?.outcome === 'failed' ? 'failed' : 'idle',
       working: running && !question && run?.state !== 'streaming',
+      directQuestion: question && (question.coding_conversation_id ?? question.conversation_id) === (assistant?.chat?.id ?? selected) ? question.id : undefined,
       question: question ? toQuestion(question) : undefined,
       blocks,
     } as const

@@ -46,6 +46,7 @@ export type Chat = {
   status: 'idle' | 'running' | 'failed'
   working?: boolean
   preview?: string
+  directQuestion?: string
   question?: Question
   queue: string[]
   blocks: Block[]
